@@ -2055,8 +2055,11 @@ render();
 $('btn-ciclo-prev').addEventListener('click',()=>shiftCycle(-1));
 $('btn-ciclo-next').addEventListener('click',()=>shiftCycle(1));
 $('btn-export').addEventListener('click',()=>{
-const mtx=TX.filter(t=>!t.deleted&&t.validated!==false&&(t.date||'')>=PERIOD.from&&(t.date||'')<=PERIOD.to).sort((a,b)=>(a.date||'').localeCompare(b.date||''));
-if(!mtx.length){alert('Não há transações no período selecionado.');return;}
+const mtxFull=TX.filter(t=>!t.deleted&&t.validated!==false&&(t.date||'')>=PERIOD.from&&(t.date||'')<=PERIOD.to);
+// exporta exatamente o que a tabela mostra: mesmos filtros e mesma ordenação
+const mtx=applySort(applyFilters(mtxFull));
+if(!mtx.length){alert(mtxFull.length?'Nenhuma transação visível com os filtros atuais — ajuste os filtros ou limpe-os pra exportar.':'Não há transações no período selecionado.');return;}
+const exportFiltrado=mtx.length<mtxFull.length;
 const ACC_FMT='_-"R$" * #,##0.00_-;-"R$" * #,##0.00_-;_-"R$" * "-"??_-;_-@_-';
 const headerCols=['Data','Descrição','Valor','Divisão','Saldo','Sinal','Tipo','Natureza','Categoria','Forma de Pagamento','Investimento','Interna','Divisão (detalhe)'];
 const colIdx={};headerCols.forEach((h,i)=>colIdx[h]=i);
@@ -2107,7 +2110,7 @@ ws['!ref']=XLSX.utils.encode_range(range);
 ws['!cols']=[{wch:12},{wch:36},{wch:12},{wch:12},{wch:12},{wch:12},{wch:10},{wch:10},{wch:16},{wch:18},{wch:12},{wch:10},{wch:30}];
 const wb=XLSX.utils.book_new();
 XLSX.utils.book_append_sheet(wb,ws,'Transações');
-XLSX.writeFile(wb,`transacoes_${PERIOD.from}_a_${PERIOD.to}.xlsx`);
+XLSX.writeFile(wb,`transacoes_${PERIOD.from}_a_${PERIOD.to}${exportFiltrado?'_filtrado_'+mtx.length+'de'+mtxFull.length:''}.xlsx`);
 });
 window.openLinkSplit=(txId)=>{
 const tx=TX.find(t=>t.id===txId);if(!tx)return;
