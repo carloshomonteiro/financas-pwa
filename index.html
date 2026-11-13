@@ -504,7 +504,7 @@ setTimeout(()=>{try{el.select();}catch(_){}} ,0);
 },true);
 const fmt=n=>'R$ '+Number(n).toLocaleString('pt-BR',{minimumFractionDigits:2});
 const hoje=()=>new Date().toISOString().slice(0,10);
-let TX=[],GOALS={},FC=[],INC=[],PEOPLE=[],SPLITS={},AUDIT=[],PENDING=[],INVESTMENTS=[],BILLS=[],SNAPSHOTS=[],ACERTO_EMAILS=[],FIXED_CHECKS=[],INVEST_INCOMES=[],INVEST_PLAN=null,CDI_PROMISE=null,SHOW_INACTIVE_INV=false,form={type:'expense',category:'Outros',nature:'variavel'};
+let TX=[],GOALS={},FC=[],INC=[],PEOPLE=[],SPLITS={},AUDIT=[],PENDING=[],INVESTMENTS=[],BILLS=[],SNAPSHOTS=[],ACERTO_EMAILS=[],FIXED_CHECKS=[],INVEST_INCOMES=[],INVEST_PLAN=null,SUG_REJECTS=[],CDI_PROMISE=null,SHOW_INACTIVE_INV=false,form={type:'expense',category:'Outros',nature:'variavel'};
 function freshFilters(){return{desc:'',date:{from:'',to:''},value:{min:'',max:''},saldo:{min:'',max:''},type:new Set(),nature:new Set(),category:new Set(),payment_method:new Set(),split:'',internal:''};}
 let FILTERS=freshFilters();
 let SORT={key:'date',dir:'desc'};
@@ -700,7 +700,7 @@ setTimeout(()=>ss.classList.add('hidden'),15000);
 }
 $('btn-sync').onclick=doSync;
 async function load(){
-const[t,g,f,ic,p,sp,c,au,inv,bl,snp,ace,fck,pin,ipl]=await Promise.all([
+const[t,g,f,ic,p,sp,c,au,inv,bl,snp,ace,fck,pin,ipl,fsr]=await Promise.all([
 sb.from('transactions').select('*').order('date',{ascending:false}).order('created_at',{ascending:false}).limit(3000),
 sb.from('goals').select('*'),
 sb.from('forecasts').select('*'),
@@ -716,6 +716,7 @@ sb.from('acerto_emails').select('*').order('email_date',{ascending:false}),
 sb.from('fixed_checks').select('*'),
 sb.from('investment_incomes').select('*').order('date',{ascending:false}),
 sb.from('invest_plan').select('*').limit(1),
+sb.from('fixed_suggestion_rejects').select('*'),
 ]);
 TX=t.data||[];GOALS={};(g.data||[]).forEach(x=>GOALS[x.category]=Number(x.amount));
 FC=f.data||[];INC=ic.data||[];PEOPLE=p.data||[];
@@ -728,6 +729,7 @@ ACERTO_EMAILS=ace.data||[];
 FIXED_CHECKS=fck.data||[];
 INVEST_INCOMES=pin.data||[];
 INVEST_PLAN=(ipl.data&&ipl.data[0])||null;
+SUG_REJECTS=fsr.data||[];
 PENDING=TX.filter(t=>!t.deleted&&t.validated===false);
 const vc=$('val-count');if(PENDING.length&&MY_ROLE==='owner'){vc.textContent=PENDING.length;vc.classList.remove('hidden');}else{vc.classList.add('hidden');}
 SPLITS={};(sp.data||[]).forEach(s=>{if(!SPLITS[s.transaction_id])SPLITS[s.transaction_id]=[];SPLITS[s.transaction_id].push(s);});
@@ -1124,7 +1126,9 @@ const lastTx=last&&last.tx_id?TX.find(t=>t.id===last.tx_id):null;
 const alvoValor=last?Number(last.valor):previstoCiclo;
 const alvoDia=last&&last.paid_date?Number(last.paid_date.slice(8,10)):null;
 let best=null,bestScore=0,bestSaldo=0,bestWhy='';
+const REJ=new Set(SUG_REJECTS.map(r=>r.forecast_desc+'|'+r.tx_id));
 mtxFC.filter(t=>t.type==='expense'&&!t.internal).forEach(t=>{
+if(REJ.has(f.desc+'|'+t.id))return; // sugestão recusada pelo usuário pra esta conta
 if(FIXED_CHECKS.some(k=>k.cycle_from===FC_PERIOD.from&&k.tx_id===t.id))return; // já vinculada a alguma conta neste mês
 const saldoT=Math.max(0,saldoOf(t));
 const simF=descSim(t.desc,f.desc);
@@ -1177,7 +1181,7 @@ const valPreC=(sugC?sugC.saldo:ultimoPago).toFixed(2);
 const datePreC=sugC?(sugC.t.date||hojeFC):hojeFC;
 const temDivSugC=sugC&&Math.abs(sugC.saldo-Number(sugC.t.value))>0.009;
 det=pagosList+`<div class="row" style="margin-top:8px;font-size:11px"><span class="dim">${acima?('<b>'+fmt(sumPago-mensal)+' acima do previsto ('+fmt(mensal)+')</b>'):(Math.abs(sumPago-mensal)>0.009?'previsto era '+fmt(mensal):'')}${meta&&meta.obs?' · 📝 '+meta.obs:''}</span><button class="btn-sm" onclick="fixedCheckEdit(${i})">✏️</button></div>
-${sugC?`<div style="font-size:11px;margin-top:8px;padding:6px 8px;border:1px solid rgba(231,188,85,.35);border-radius:8px"><span class="gold">⚡</span> ${sugC.t.desc} · ${(sugC.t.date||'').split('-').reverse().join('/')} · <b class="mono">${fmt(sugC.saldo)}</b>${temDivSugC?' <span class="dim">(total '+fmt(sugC.t.value)+' — sua parte após divisão)</span>':''}<br><span class="dim">bateu por: ${sugC.why}${sugC.t.payment_method?' · '+sugC.t.payment_method:''}</span></div>`:''}
+${sugC?`<div style="font-size:11px;margin-top:8px;padding:6px 8px;border:1px solid rgba(231,188,85,.35);border-radius:8px"><div class="row" style="align-items:flex-start;gap:6px"><span style="flex:1;min-width:0"><span class="gold">⚡</span> ${sugC.t.desc} · ${(sugC.t.date||'').split('-').reverse().join('/')} · <b class="mono">${fmt(sugC.saldo)}</b>${temDivSugC?' <span class="dim">(total '+fmt(sugC.t.value)+' — sua parte após divisão)</span>':''}<br><span class="dim">bateu por: ${sugC.why}${sugC.t.payment_method?' · '+sugC.t.payment_method:''}</span></span><button class="btn-sm" style="flex:none;color:var(--red)" title="Recusar esta sugestão" onclick="fcRejectSug(${i},'${sugC.t.id}')">✕ não é esta</button></div></div>`:''}
 <input type="hidden" id="fcv-tx-${i}" value="${sugC?sugC.t.id:''}">
 <div class="row" style="font-size:11px;margin-top:8px;gap:6px;align-items:center">
 <input type="text" inputmode="decimal" step="0.01" id="fcv-val-${i}" value="${valPreC}" data-base="${mensal}" class="mono" style="width:90px;margin-top:0;text-align:right">
@@ -1203,7 +1207,7 @@ const datePre=sug?(sug.t.date||hojeFC):hojeFC;
 const temDivSug=sug&&Math.abs(sug.saldo-Number(sug.t.value))>0.009;
 det=`
 ${pagosList}
-${sug?`<div style="font-size:11px;margin-top:8px;padding:6px 8px;border:1px solid rgba(231,188,85,.35);border-radius:8px"><span class="gold">⚡</span> ${sug.t.desc} · ${(sug.t.date||'').split('-').reverse().join('/')} · <b class="mono">${fmt(sug.saldo)}</b>${temDivSug?' <span class="dim">(total '+fmt(sug.t.value)+' — sua parte após divisão)</span>':''}<br><span class="dim">bateu por: ${sug.why}${sug.t.payment_method?' · '+sug.t.payment_method:''}</span></div>`:''}
+${sug?`<div style="font-size:11px;margin-top:8px;padding:6px 8px;border:1px solid rgba(231,188,85,.35);border-radius:8px"><div class="row" style="align-items:flex-start;gap:6px"><span style="flex:1;min-width:0"><span class="gold">⚡</span> ${sug.t.desc} · ${(sug.t.date||'').split('-').reverse().join('/')} · <b class="mono">${fmt(sug.saldo)}</b>${temDivSug?' <span class="dim">(total '+fmt(sug.t.value)+' — sua parte após divisão)</span>':''}<br><span class="dim">bateu por: ${sug.why}${sug.t.payment_method?' · '+sug.t.payment_method:''}</span></span><button class="btn-sm" style="flex:none;color:var(--red)" title="Recusar esta sugestão — não oferecer esta transação pra esta conta" onclick="fcRejectSug(${i},'${sug.t.id}')">✕ não é esta</button></div></div>`:''}
 ${meta&&meta.obs?`<div class="dim" style="font-size:11px;margin-top:4px">📝 ${meta.obs}</div>`:''}
 <input type="hidden" id="fcv-tx-${i}" value="${sug?sug.t.id:''}">
 <div class="row" style="font-size:11px;margin-top:8px;gap:6px;align-items:center">
@@ -1261,6 +1265,11 @@ if(!FC_MONTH)return;
 FC_MONTH=shiftMes(FC_MONTH.from,n);
 window.__FC_OPEN=null;
 renderForecasts();
+};
+window.fcRejectSug=async(i,txId)=>{
+const f=(window.__FCA||FC)[i];if(!f)return;
+await sb.from('fixed_suggestion_rejects').upsert({forecast_desc:f.desc,tx_id:txId},{onConflict:'forecast_desc,tx_id'});
+await load();
 };
 window.fcToggle=(i)=>{
 window.__FC_OPEN=window.__FC_OPEN===i?null:i;
