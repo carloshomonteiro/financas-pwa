@@ -176,6 +176,8 @@ table.tx-table .split-badge{border-radius:99px;background:rgba(148,163,199,.14);
 <option value="hide">Ocultar</option>
 <option value="only">Só internas</option>
 </select>
+<span class="label" style="margin:0;font-size:10px">Conta:</span>
+<select id="f-account" style="margin-top:0;flex:1"></select>
 </div>
 <div class="msg" id="split-summary" style="margin-top:4px"></div>
 <div class="tx-scroll" id="tx-table"></div>
@@ -505,7 +507,7 @@ setTimeout(()=>{try{el.select();}catch(_){}} ,0);
 const fmt=n=>'R$ '+Number(n).toLocaleString('pt-BR',{minimumFractionDigits:2});
 const hoje=()=>new Date().toISOString().slice(0,10);
 let TX=[],GOALS={},FC=[],INC=[],PEOPLE=[],SPLITS={},AUDIT=[],PENDING=[],INVESTMENTS=[],BILLS=[],SNAPSHOTS=[],ACERTO_EMAILS=[],FIXED_CHECKS=[],INVEST_INCOMES=[],INVEST_PLAN=null,SUG_REJECTS=[],CDI_PROMISE=null,SHOW_INACTIVE_INV=false,form={type:'expense',category:'Outros',nature:'variavel'};
-function freshFilters(){return{desc:'',date:{from:'',to:''},value:{min:'',max:''},saldo:{min:'',max:''},type:new Set(),nature:new Set(),category:new Set(),payment_method:new Set(),split:'',internal:''};}
+function freshFilters(){return{desc:'',date:{from:'',to:''},value:{min:'',max:''},saldo:{min:'',max:''},type:new Set(),nature:new Set(),category:new Set(),payment_method:new Set(),split:'',internal:'',account:''};}
 let FILTERS=freshFilters();
 let SORT={key:'date',dir:'desc'};
 let FC_MONTH=null;
@@ -530,7 +532,7 @@ return mesDe(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-01`);
 let FC_PERIOD=null;
 let CURRENT_MTX=[];
 function hasActiveFilters(){
-return !!(FILTERS.desc||FILTERS.date.from||FILTERS.date.to||FILTERS.value.min!==''||FILTERS.value.max!==''||FILTERS.saldo.min!==''||FILTERS.saldo.max!==''||FILTERS.type.size||FILTERS.nature.size||FILTERS.category.size||FILTERS.payment_method.size||FILTERS.split||FILTERS.internal);
+return !!(FILTERS.desc||FILTERS.date.from||FILTERS.date.to||FILTERS.value.min!==''||FILTERS.value.max!==''||FILTERS.saldo.min!==''||FILTERS.saldo.max!==''||FILTERS.type.size||FILTERS.nature.size||FILTERS.category.size||FILTERS.payment_method.size||FILTERS.split||FILTERS.internal||FILTERS.account);
 }
 function applyFilters(rows){
 return rows.filter(t=>{
@@ -550,6 +552,7 @@ if(FILTERS.payment_method.size&&!FILTERS.payment_method.has(t.payment_method||''
 if(FILTERS.split){const sp=SPLITS[t.id]||[];if(FILTERS.split==='none'){if(sp.length)return false;}else if(!sp.some(s=>s.person_id===FILTERS.split))return false;}
 if(FILTERS.internal==='hide'&&t.internal)return false;
 if(FILTERS.internal==='only'&&!t.internal)return false;
+if(FILTERS.account){if(FILTERS.account==='none'){if(t.account_name)return false;}else if((t.account_name||'')!==FILTERS.account)return false;}
 return true;
 });
 }
@@ -750,6 +753,8 @@ const fs=$('f-split');
 if(fs){fs.innerHTML='<option value="">Todas</option><option value="none"'+(FILTERS.split==='none'?' selected':'')+'>Sem divisão</option>'+PEOPLE.map(p=>`<option value="${p.id}"${FILTERS.split===p.id?' selected':''}>${p.name}</option>`).join('');fs.onchange=()=>{FILTERS.split=fs.value;render();};}
 const fi=$('f-internal');
 if(fi){fi.value=FILTERS.internal;fi.onchange=()=>{FILTERS.internal=fi.value;render();};}
+const fa=$('f-account');
+if(fa){const contas=[...new Set(mtx.map(t=>t.account_name).filter(Boolean))].sort();fa.innerHTML='<option value="">Todas</option>'+contas.map(n=>`<option value="${n.replace(/"/g,'&quot;')}"${FILTERS.account===n?' selected':''}>${n}</option>`).join('')+'<option value="none"'+(FILTERS.account==='none'?' selected':'')+'>Sem conta</option>';fa.onchange=()=>{FILTERS.account=fa.value;render();};}
 const ss=$('split-summary');
 if(ss){
 if(FILTERS.split&&FILTERS.split!=='none'){
@@ -1550,7 +1555,7 @@ sumSaldo+=sign*sal;
 sumSplitDiscount+=(Number(t.value)-sal);
 h+=`<tr>
 <td class="mono dim" style="cursor:pointer;text-decoration:underline dotted" title="Corrigir data (ex: compra que caiu na fatura seguinte)" onclick="editTxDate('${t.id}')">${(t.date||'').split('-').reverse().join('/')}</td>
-<td><input class="row-edit-text desc-input" data-id="${t.id}" data-f="desc" value="${descVal}">${splitBadges?'<br>'+splitBadges:''}</td>
+<td><input class="row-edit-text desc-input" data-id="${t.id}" data-f="desc" value="${descVal}">${splitBadges?'<br>'+splitBadges:''}${accTag(t)}</td>
 <td class="mono ${t.internal?'':(t.type==='income'?'green':'red')}" ${t.internal?'style="color:#e8e8e8"':''}>${fmt(t.value)}${t.internal?'<br><span class="dim" style="font-size:9px">interna</span>':''}</td>
 <td class="mono dim">${fmt(sal)}</td>
 <td><select data-id="${t.id}" data-f="type" class="row-edit"><option value="expense" ${t.type==='expense'?'selected':''}>Desp.</option><option value="income" ${t.type==='income'?'selected':''}>Rec.</option></select></td>
@@ -1589,7 +1594,7 @@ const splitBadges=sp.map(s=>`<span class="split-badge">${s.people?.name||'?'}: $
 const descVal=(t.desc||'').replace(/"/g,'&quot;');
 h+=`<tr>
 <td class="mono dim" style="cursor:pointer;text-decoration:underline dotted" title="Corrigir data (ex: compra que caiu na fatura seguinte)" onclick="editTxDate('${t.id}')">${(t.date||'').split('-').reverse().join('/')}</td>
-<td><input class="row-edit-text desc-input" data-id="${t.id}" data-f="desc" value="${descVal}">${splitBadges?'<br>'+splitBadges:''}</td>
+<td><input class="row-edit-text desc-input" data-id="${t.id}" data-f="desc" value="${descVal}">${splitBadges?'<br>'+splitBadges:''}${accTag(t)}</td>
 <td class="mono ${t.type==='income'?'green':'red'}">${fmt(t.value)}</td>
 <td class="mono dim">${fmt(saldoOf(t))}</td>
 <td><select data-id="${t.id}" data-f="type" class="row-edit"><option value="expense" ${t.type==='expense'?'selected':''}>Desp.</option><option value="income" ${t.type==='income'?'selected':''}>Rec.</option></select></td>
@@ -2006,13 +2011,31 @@ if(!confirm(`Confirmar a alteração da data?\n\n"${t.desc}" — ${fmt(t.value)}
 await logAndUpdate(id,'date',iso);
 render();
 };
+function accTag(t){
+const nome=t.account_name;
+const cor=t.type==='income'?'var(--green)':'var(--dim)';
+return `<br><span class="dim" style="font-size:10px;cursor:pointer;color:${nome?cor:'var(--dim)'}" title="${t.type==='income'?'Conta onde o valor foi creditado':'Conta de onde o valor saiu'} — toque pra corrigir" onclick="editTxAccount('${t.id}')">🏦 ${nome?(t.type==='income'?'creditado em ':'')+nome:'sem conta'}</span>`;
+}
+window.editTxAccount=async(id)=>{
+const t=TX.find(x=>x.id===id);if(!t)return;
+const contas=[...new Set(TX.map(x=>x.account_name).filter(Boolean))].sort();
+const lista=contas.map((n,i)=>(i+1)+' = '+n).join('\n');
+const r=prompt(`Conta de "${t.desc}" (${fmt(t.value)})\n\n${lista||'(nenhuma conta conhecida ainda)'}\n\nDigite o número de uma conta acima ou o nome de outra:`,t.account_name||'');
+if(r===null)return;
+const v=r.trim();
+const nome=/^\d+$/.test(v)&&contas[Number(v)-1]?contas[Number(v)-1]:v;
+if(nome===(t.account_name||''))return;
+if(!confirm(`Confirmar a conta de "${t.desc}"?\n\n${t.account_name||'(sem conta)'} → ${nome||'(sem conta)'}`))return;
+await logAndUpdate(id,'account_name',nome||null);
+render();
+};
 async function logAndUpdate(id,field,newVal){
 const row=TX.find(t=>t.id===id);
 const oldVal=row?row[field]:null;
 if(String(oldVal)===String(newVal))return;
 await sb.from('audit_log').insert({transaction_id:id,action:'edit',field,old_value:String(oldVal),new_value:String(newVal)});
 const upd={[field]:newVal};
-if(field==='desc'||field==='payment_method'){
+if(field==='desc'||field==='payment_method'||field==='account_name'){
 const lf=new Set((row&&row.locked_fields)||[]);
 lf.add(field);
 upd.locked_fields=[...lf];
@@ -2070,7 +2093,7 @@ const mtx=applySort(applyFilters(mtxFull));
 if(!mtx.length){alert(mtxFull.length?'Nenhuma transação visível com os filtros atuais — ajuste os filtros ou limpe-os pra exportar.':'Não há transações no período selecionado.');return;}
 const exportFiltrado=mtx.length<mtxFull.length;
 const ACC_FMT='_-"R$" * #,##0.00_-;-"R$" * #,##0.00_-;_-"R$" * "-"??_-;_-@_-';
-const headerCols=['Data','Descrição','Valor','Divisão','Saldo','Sinal','Tipo','Natureza','Categoria','Forma de Pagamento','Investimento','Interna','Divisão (detalhe)'];
+const headerCols=['Data','Descrição','Valor','Divisão','Saldo','Sinal','Tipo','Natureza','Categoria','Forma de Pagamento','Conta','Investimento','Interna','Divisão (detalhe)'];
 const colIdx={};headerCols.forEach((h,i)=>colIdx[h]=i);
 const colLetter=i=>XLSX.utils.encode_col(i);
 const rows=mtx.map(t=>{
@@ -2090,6 +2113,7 @@ return{
 'Categoria':t.category||'',
 'Forma de Pagamento':t.payment_method||'',
 'Investimento':t.category==='Investimento'?'Sim':'Não',
+'Conta':t.account_name||'',
 'Interna':t.internal?'Sim':'Não',
 'Divisão (detalhe)':splitTxt,
 };
@@ -2116,7 +2140,7 @@ ws[col+subtotalRow]={t:'n',f:`SUM(${col}${firstDataRow}:${col}${lastDataRow})`,z
 const range=XLSX.utils.decode_range(ws['!ref']);
 range.e.r=subtotalRow-1;
 ws['!ref']=XLSX.utils.encode_range(range);
-ws['!cols']=[{wch:12},{wch:36},{wch:12},{wch:12},{wch:12},{wch:12},{wch:10},{wch:10},{wch:16},{wch:18},{wch:12},{wch:10},{wch:30}];
+ws['!cols']=[{wch:12},{wch:36},{wch:12},{wch:12},{wch:12},{wch:12},{wch:10},{wch:10},{wch:16},{wch:18},{wch:24},{wch:12},{wch:10},{wch:30}];
 const wb=XLSX.utils.book_new();
 XLSX.utils.book_append_sheet(wb,ws,'Transações');
 XLSX.writeFile(wb,`transacoes_${PERIOD.from}_a_${PERIOD.to}${exportFiltrado?'_filtrado_'+mtx.length+'de'+mtxFull.length:''}.xlsx`);
