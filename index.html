@@ -148,6 +148,11 @@ table.tx-table .split-badge{border-radius:99px;background:rgba(148,163,199,.14);
 <div class="row" style="gap:8px;margin-top:4px">
 <input id="p-de" type="date" style="flex:1"><input id="p-ate" type="date" style="flex:1">
 </div>
+<div class="row" style="gap:8px;margin-top:8px;align-items:center">
+<span class="label" style="margin:0;font-size:10px">Cartão de referência:</span>
+<select id="p-ref" style="margin-top:0;flex:1"></select>
+</div>
+<div class="msg" id="p-janelas" style="margin-top:4px"></div>
 <button class="btn-outline" id="btn-ciclo" style="margin-top:10px">Ciclo atual da fatura</button>
 <div class="row" style="gap:8px;margin-top:8px">
 <button class="btn-outline" id="btn-ciclo-prev" style="flex:1;margin-top:0">◀ Ciclo anterior</button>
@@ -193,7 +198,7 @@ table.tx-table .split-badge{border-radius:99px;background:rgba(148,163,199,.14);
 <button class="btn-outline" onclick="fcMesShift(1)" style="flex:1;margin-top:0">▶</button>
 </div>
 <button class="btn-outline" id="btn-fc-mes-atual" style="margin-top:8px" onclick="fcMesAtual()">Mês atual</button>
-<div class="msg" style="margin-top:6px">Toda esta página segue o <b>mês-calendário</b> (competência das contas). Pagamentos à vista contam no mês em que ocorrem; compras no <b>cartão</b> contam no mês do pagamento da fatura (ciclo 11→10 anterior).</div>
+<div class="msg" style="margin-top:6px">Toda esta página segue o <b>mês-calendário</b> (competência das contas). Pagamentos à vista contam no mês em que ocorrem; compras no <b>cartão</b> contam no mês do pagamento da fatura de cada cartão (BTG 11→10, C6 09→08).</div>
 </div>
 <div class="card">
 <div class="row"><div class="label">Previsão de receita (mensal)</div><button class="logout" id="btn-inc-edit">editar</button></div>
@@ -656,7 +661,49 @@ $('btn-open-lancar').onclick=()=>$('modal-lancar').classList.remove('hidden');
 $('btn-close-lancar').onclick=()=>$('modal-lancar').classList.add('hidden');
 $('btn-toggle-inv-inactive').onclick=()=>{SHOW_INACTIVE_INV=!SHOW_INACTIVE_INV;$('btn-toggle-inv-inactive').textContent=SHOW_INACTIVE_INV?'Ocultar resgatados':'Mostrar resgatados';renderInvestments();};
 const CYCLE=11;
-function cicloAtual(){const n=new Date();let f,t;if(n.getDate()>=CYCLE){f=new Date(n.getFullYear(),n.getMonth(),CYCLE);t=new Date(n.getFullYear(),n.getMonth()+1,CYCLE-1);}else{f=new Date(n.getFullYear(),n.getMonth()-1,CYCLE);t=new Date(n.getFullYear(),n.getMonth(),CYCLE-1);}const iso=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);return{from:iso(f),to:iso(t)};}
+// ===== ciclos por cartão =====
+// start = dia em que começa a janela de compras do cartão (a fatura fecha no dia anterior):
+// BTG fecha dia 11 com compras até o dia 10 (janela 11→10); C6 fecha dia 09 com compras até o dia 08 (janela 09→08)
+const CARD_CYCLES=[{key:'C6',nome:'C6 (Bandeirado)',match:/bandeirado|\bc6\b/i,start:9},{key:'BTG',nome:'BTG',match:/btg/i,start:11}];
+const CARD_PADRAO={key:'BTG',start:11};
+let CYCLE_REFS={}; // 'YYYY-MM-01' (mês da fatura) -> chave do cartão de referência
+const __CICLO_MEMO=new Map();
+function isoD(x){return new Date(x.getTime()-x.getTimezoneOffset()*60000).toISOString().slice(0,10);}
+function addDiasStr(s,n){const d=new Date(s+'T12:00:00');d.setDate(d.getDate()+n);return isoD(d);}
+function mesKeyShift(mes,n){const[y,m]=mes.split('-').map(Number);const d=new Date(y,m-1+n,1,12);return isoD(d).slice(0,8)+'01';}
+function cartaoPorNome(txt){return CARD_CYCLES.find(c=>c.match.test(txt||''))||null;}
+function cartaoDaTx(t){if(!ehTxCartao(t))return null;return cartaoPorNome(t.payment_method)||CARD_PADRAO;}
+function cartaoPorKey(k){return CARD_CYCLES.find(c=>c.key===k)||CARD_PADRAO;}
+// janela de compras de um cartão para a fatura do mês M: start/(M-1) → (start-1)/M
+function janelaCartaoMes(mes,start){const prev=mesKeyShift(mes,-1);return{from:prev.slice(0,8)+String(start).padStart(2,'0'),to:addDiasStr(mes.slice(0,8)+String(start).padStart(2,'0'),-1)};}
+// mês da fatura em que cai uma compra feita na data, num cartão com esse start
+function mesFaturaCartao(date,start){const d=Number(date.slice(8,10));const m=date.slice(0,8)+'01';return d>=start?mesKeyShift(m,1):m;}
+// cartão de referência do ciclo: o escolhido pra ele ou o último escolhido antes (padrão BTG)
+function refDoMes(mes){let k=null,best='';for(const[m,c]of Object.entries(CYCLE_REFS)){if(m<=mes&&m>best){best=m;k=c;}}return k||'BTG';}
+// janela das transações fora do cartão: começa no dia seguinte ao fim do ciclo anterior e vai até o fim da janela do cartão de referência
+function periodoDoMes(mes){
+const ref=refDoMes(mes);
+const to=janelaCartaoMes(mes,cartaoPorKey(ref).start).to;
+const prevTo=janelaCartaoMes(mesKeyShift(mes,-1),cartaoPorKey(refDoMes(mesKeyShift(mes,-1))).start).to;
+return{mes,ref,from:addDiasStr(prevTo,1),to,custom:false};
+}
+function mesDaData(date){const m=date.slice(0,8)+'01';for(const k of[0,1,-1,2]){const c=mesKeyShift(m,k);const p=periodoDoMes(c);if(date>=p.from&&date<=p.to)return c;}return m;}
+// mês (ciclo) a que a transação pertence: compra no cartão segue o ciclo do próprio cartão; o resto segue a janela do ciclo
+function mesDaTx(t,dateOverride){
+const date=dateOverride||t.date;if(!date)return null;
+const c=cartaoDaTx(t);
+const key=date+'|'+(c?c.start:'x');
+if(__CICLO_MEMO.has(key))return __CICLO_MEMO.get(key);
+const r=c?mesFaturaCartao(date,c.start):mesDaData(date);
+__CICLO_MEMO.set(key,r);return r;
+}
+// dias desde o início da janela própria da transação (pra comparar "mesmo ponto" entre ciclos)
+function offsetNoCiclo(t,mes){const c=cartaoDaTx(t);const ini=c?janelaCartaoMes(mes,c.start).from:periodoDoMes(mes).from;return Math.round((new Date(t.date+'T12:00:00')-new Date(ini+'T12:00:00'))/86400000);}
+function noPeriodo(t,P){P=P||PERIOD;if(P.custom)return (t.date||'')>=P.from&&(t.date||'')<=P.to;return mesDaTx(t)===P.mes;}
+function cicloAtual(){return periodoDoMes(mesDaData(isoD(new Date())));}
+const MES_ABR=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+function rotuloMes(mes){return 'fatura '+MES_ABR[Number(mes.slice(5,7))-1]+'/'+mes.slice(2,4);}
+function ddmm(s){return s.split('-').reverse().join('/').slice(0,5);}
 let PERIOD=cicloAtual();
 let MY_ROLE='member';
 async function boot(){const{data:{session}}=await sb.auth.getSession();if(session)showApp();else showLogin();}
@@ -709,7 +756,7 @@ setTimeout(()=>ss.classList.add('hidden'),15000);
 }
 $('btn-sync').onclick=doSync;
 async function load(){
-const[t,g,f,ic,p,sp,c,au,inv,bl,snp,ace,fck,pin,ipl,fsr]=await Promise.all([
+const[t,g,f,ic,p,sp,c,au,inv,bl,snp,ace,fck,pin,ipl,fsr,prf]=await Promise.all([
 sb.from('transactions').select('*').order('date',{ascending:false}).order('created_at',{ascending:false}).limit(3000),
 sb.from('goals').select('*'),
 sb.from('forecasts').select('*'),
@@ -726,6 +773,7 @@ sb.from('fixed_checks').select('*'),
 sb.from('investment_incomes').select('*').order('date',{ascending:false}),
 sb.from('invest_plan').select('*').limit(1),
 sb.from('fixed_suggestion_rejects').select('*'),
+sb.from('period_refs').select('*'),
 ]);
 TX=t.data||[];GOALS={};(g.data||[]).forEach(x=>GOALS[x.category]=Number(x.amount));
 FC=f.data||[];INC=ic.data||[];PEOPLE=p.data||[];
@@ -739,6 +787,9 @@ FIXED_CHECKS=fck.data||[];
 INVEST_INCOMES=pin.data||[];
 INVEST_PLAN=(ipl.data&&ipl.data[0])||null;
 SUG_REJECTS=fsr.data||[];
+CYCLE_REFS={};(prf.data||[]).forEach(r=>{CYCLE_REFS[r.mes]=r.cartao;});__CICLO_MEMO.clear();
+if(!PERIOD.custom)PERIOD=periodoDoMes(PERIOD.mes);
+await checarRefCicloNovo();
 PENDING=TX.filter(t=>!t.deleted&&t.validated===false);
 const vc=$('val-count');if(PENDING.length&&MY_ROLE==='owner'){vc.textContent=PENDING.length;vc.classList.remove('hidden');}else{vc.classList.add('hidden');}
 SPLITS={};(sp.data||[]).forEach(s=>{if(!SPLITS[s.transaction_id])SPLITS[s.transaction_id]=[];SPLITS[s.transaction_id].push(s);});
@@ -751,8 +802,9 @@ $('f-cat').innerHTML=CATS.map(c=>`<button class="chip ${c===form.category?'on':'
 }
 function render(){
 $('p-de').value=PERIOD.from;$('p-ate').value=PERIOD.to;
-$('periodo').textContent='PERÍODO '+PERIOD.from.split('-').reverse().join('/')+' → '+PERIOD.to.split('-').reverse().join('/');
-const mtx=TX.filter(t=>!t.deleted&&t.validated!==false&&(t.date||'')>=PERIOD.from&&(t.date||'')<=PERIOD.to);
+$('periodo').textContent='PERÍODO '+PERIOD.from.split('-').reverse().join('/')+' → '+PERIOD.to.split('-').reverse().join('/')+(PERIOD.custom?' (datas livres)':' · '+rotuloMes(PERIOD.mes)+' · ref. '+cartaoPorKey(PERIOD.ref).key);
+renderPeriodRef();
+const mtx=TX.filter(t=>!t.deleted&&t.validated!==false&&noPeriodo(t));
 CURRENT_MTX=mtx;
 // filtro por divisão (pessoa)
 const fs=$('f-split');
@@ -1099,7 +1151,7 @@ function renderForecasts(){
 const incTotal=INC.reduce((s,i)=>s+Number(i.amount),0);
 $('inc-view').innerHTML=INC.length?INC.map(i=>`<div class="row" style="font-size:13px;margin-top:8px"><span>${i.desc}</span><span class="mono green">${fmt(i.amount)}</span></div>`).join('')+`<div class="row" style="font-size:13px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)"><span><b>Total previsto</b></span><span class="mono green">${fmt(incTotal)}</span></div>`:'<div class="msg">Sem previsão.</div>';
 const fcTotal=FC.reduce((s,f)=>s+Number(f.amount),0);
-const mtx=TX.filter(t=>!t.deleted&&t.validated!==false&&(t.date||'')>=PERIOD.from&&(t.date||'')<=PERIOD.to);
+const mtx=TX.filter(t=>!t.deleted&&t.validated!==false&&noPeriodo(t));
 const hoje=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 // fixas por MÊS-CALENDÁRIO (competência): navegação própria, padrão = mês atual
 if(!FC_MONTH)FC_MONTH=mesDe(new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10));
@@ -1111,11 +1163,11 @@ $('fc-mes-label').textContent=FC_MONTH.label+(FC_MONTH.from===mesAtualFrom?' (at
 // plano vigente NESTE ciclo (vigência: mudanças no plano valem do ciclo da edição em diante)
 const FCa=FC.filter(f=>(!f.valid_from||f.valid_from<=FC_PERIOD.to)&&(!f.valid_until||f.valid_until>=FC_PERIOD.from));
 window.__FCA=FCa;
-const jCard=fcJanelaCartao(FC_PERIOD.from);
+
 const mtxFC=TX.filter(t=>{
 if(t.deleted||t.validated===false)return false;
 const d=t.date||'';
-if(ehTxCartao(t))return d>=jCard.from&&d<=jCard.to; // cartão: ciclo da fatura paga neste mês
+{const cc=cartaoDaTx(t);if(cc){const jc=janelaCartaoMes(FC_PERIOD.from,cc.start);return d>=jc.from&&d<=jc.to;}} // cartão: fatura do próprio cartão paga neste mês
 return d>=addDaysStr(FC_PERIOD.from,-6)&&d<=addDaysStr(FC_PERIOD.to,6); // à vista: mês-calendário
 });
 const hojeFC=(hoje>=FC_PERIOD.from&&hoje<=FC_PERIOD.to)?hoje:FC_PERIOD.from;
@@ -1337,13 +1389,13 @@ function renderFixedLinkList(i,termo){
 const f=(window.__FCA||FC)[i];if(!f)return;
 const jaVinculadas=new Set(FIXED_CHECKS.filter(k=>k.cycle_from===FC_PERIOD.from&&k.tx_id).map(k=>k.tx_id));
 const buscando=(termo||'').trim().length>=2;
-const jCard2=fcJanelaCartao(FC_PERIOD.from);
+
 const tNorm=normTxt(termo||'').join(' ');
 let mtx2=TX.filter(t=>{
 if(t.deleted||t.validated===false||t.type!=='expense'||t.internal||jaVinculadas.has(t.id))return false;
 const d=t.date||'';
 if(buscando)return d>=addDaysStr(FC_PERIOD.from,-120)&&d<=addDaysStr(FC_PERIOD.to,6); // busca: janela ampla
-if(ehTxCartao(t))return d>=jCard2.from&&d<=jCard2.to; // cartão: ciclo da fatura paga neste mês
+{const cc=cartaoDaTx(t);if(cc){const jc=janelaCartaoMes(FC_PERIOD.from,cc.start);return d>=jc.from&&d<=jc.to;}} // cartão: fatura do próprio cartão paga neste mês
 return d>=addDaysStr(FC_PERIOD.from,-6)&&d<=addDaysStr(FC_PERIOD.to,6); // à vista: mês-calendário
 });
 if(buscando)mtx2=mtx2.filter(t=>normTxt(t.desc).join(' ').includes(tNorm)||t.desc.toLowerCase().includes(termo.toLowerCase().trim()));
@@ -1439,6 +1491,17 @@ await sb.from('audit_log').insert({transaction_id:a.transaction_id,action:'resto
 load();
 };
 function saldoOf(t){const sp=SPLITS[t.id]||[];const splitTotal=sp.reduce((s,x)=>s+Number(x.amount),0);return Number(t.value)-splitTotal;}
+// gasto de um ciclo: cada transação no ciclo do seu cartão; dLimit = só os primeiros N dias de cada janela (comparar "mesmo ponto")
+function gastoMes(mes,nature,dLimit){
+return TX.filter(t=>{
+if(t.deleted||t.validated===false||t.internal||t.type!=='expense'||!t.date)return false;
+if(mesDaTx(t)!==mes)return false;
+if(nature==='fixa'&&t.nature!=='fixa')return false;
+if(nature==='var'&&t.nature==='fixa')return false;
+if(dLimit!=null&&offsetNoCiclo(t,mes)>=dLimit)return false;
+return true;
+}).reduce((s,t)=>s+Math.max(0,saldoOf(t)),0);
+}
 function gastoLiquido(from,to,nature){
 return TX.filter(t=>{
 if(t.deleted||t.validated===false||t.internal||t.type!=='expense')return false;
@@ -1459,11 +1522,36 @@ function addDaysStr(dateStr,n){
 const d=new Date(dateStr+'T12:00:00');d.setDate(d.getDate()+n);
 return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
 }
+function renderPeriodRef(){
+const sel=$('p-ref'),jan=$('p-janelas');if(!sel||!jan)return;
+if(PERIOD.custom){sel.innerHTML='<option>—</option>';sel.disabled=true;jan.textContent='Datas livres: tudo é filtrado pela data da transação. Use os botões de ciclo pra voltar ao modo por fatura.';return;}
+sel.disabled=false;
+sel.innerHTML=CARD_CYCLES.map(c=>`<option value="${c.key}"${c.key===PERIOD.ref?' selected':''}>${c.nome} · fecha dia ${String(c.start).padStart(2,'0')}</option>`).join('');
+sel.onchange=()=>trocarRefCiclo(sel.value);
+jan.innerHTML=CARD_CYCLES.map(c=>{const j=janelaCartaoMes(PERIOD.mes,c.start);return `Compras ${c.key}: ${ddmm(j.from)}→${ddmm(j.to)}`;}).join(' · ')+` · Pix, débito e receitas: ${ddmm(PERIOD.from)}→${ddmm(PERIOD.to)}`;
+}
+async function trocarRefCiclo(key){
+const novo=cartaoPorKey(key);
+if(!confirm(`Usar ${novo.nome} como cartão de referência da ${rotuloMes(PERIOD.mes)}?\n\nPix, débito e receitas deste ciclo passam a seguir as datas desse cartão, e os ciclos seguintes mantêm a escolha até você trocar de novo.`)){renderPeriodRef();return;}
+await sb.from('period_refs').upsert({mes:PERIOD.mes,cartao:key},{onConflict:'mes'});
+CYCLE_REFS[PERIOD.mes]=key;__CICLO_MEMO.clear();
+PERIOD=periodoDoMes(PERIOD.mes);
+render();
+}
+// primeira abertura de um ciclo novo: confirma o cartão de referência (padrão = o do ciclo anterior)
+async function checarRefCicloNovo(){
+const mes=mesDaData(isoD(new Date()));
+if(CYCLE_REFS[mes]||window.__REF_PERGUNTADO===mes)return;
+window.__REF_PERGUNTADO=mes;
+const atual=cartaoPorKey(refDoMes(mes));
+const manter=confirm(`Novo ciclo: ${rotuloMes(mes)}.\n\nCartão de referência: ${atual.nome} (fecha dia ${String(atual.start).padStart(2,'0')}).\n\nOK = manter · Cancelar = trocar no card Período do Painel`);
+if(manter){await sb.from('period_refs').upsert({mes,cartao:atual.key},{onConflict:'mes'});CYCLE_REFS[mes]=atual.key;__CICLO_MEMO.clear();}
+}
 function renderAlertDivisoes(){
 const el=$('alert-divisoes');if(!el)return;
 const atual=cicloAtual();
 // divisões em aberto de ciclos JÁ ENCERRADOS (anteriores ao ciclo atual real) = dinheiro a receber ou vínculo esquecido
-const pend=Object.entries(SPLITS).flatMap(([tid,arr])=>arr.map(s=>({...s,parent:TX.find(t=>t.id===tid)}))).filter(s=>s.parent&&!s.parent.deleted&&!s.paid_tx_id&&(s.parent.date||'')<atual.from);
+const pend=Object.entries(SPLITS).flatMap(([tid,arr])=>arr.map(s=>({...s,parent:TX.find(t=>t.id===tid)}))).filter(s=>s.parent&&!s.parent.deleted&&!s.paid_tx_id&&s.parent.date&&mesDaTx(s.parent)<atual.mes);
 if(!pend.length){el.innerHTML='';return;}
 const porPessoa={};
 pend.forEach(s=>{const k=s.people?.name||'?';if(!porPessoa[k])porPessoa[k]={n:0,total:0,antiga:'9999-12-31'};porPessoa[k].n++;porPessoa[k].total+=Number(s.amount);if((s.parent.date||'')<porPessoa[k].antiga)porPessoa[k].antiga=s.parent.date||'';});
@@ -1483,23 +1571,25 @@ const ref=encerrado?PERIOD.to:hoje;
 const dPass=Math.round((new Date(ref+'T12:00:00')-new Date(PERIOD.from+'T12:00:00'))/86400000)+1;
 const dRest=dTot-dPass;
 // gasto do período inteiro: o que está registrado já é compromisso (parcelas futuras contam)
-const gasto=gastoLiquido(PERIOD.from,PERIOD.to);
-const gastoFix=gastoLiquido(PERIOD.from,PERIOD.to,'fixa');
-const gastoVar=gastoLiquido(PERIOD.from,PERIOD.to,'var');
+const G=(nat)=>PERIOD.custom?gastoLiquido(PERIOD.from,PERIOD.to,nat):gastoMes(PERIOD.mes,nat);
+const gasto=G();
+const gastoFix=G('fixa');
+const gastoVar=G('var');
 const mediaVar=dPass>0?Math.round(gastoVar/dPass*100)/100:0;
 const projecao=Math.round((gastoFix+mediaVar*dTot)*100)/100;
 // dados confiáveis só a partir do ciclo 11/07→10/08 (início do controle validado)
 const RITMO_MIN='2026-07-11';
 // mesmo ponto do ciclo anterior
-const prev=shiftPeriodStr(PERIOD.from,-1);
-const prevRef=addDaysStr(prev.from,dPass-1);
-const gastoPrev=prev.from>=RITMO_MIN?gastoLiquido(prev.from,prevRef,'var'):0;
+const RITMO_MIN_MES='2026-08-01';
+let gastoPrev=0;
+if(PERIOD.custom){const prev=shiftPeriodStr(PERIOD.from,-1);gastoPrev=prev.from>=RITMO_MIN?gastoLiquido(prev.from,addDaysStr(prev.from,dPass-1),'var'):0;}
+else{const pm=mesKeyShift(PERIOD.mes,-1);gastoPrev=pm>=RITMO_MIN_MES?gastoMes(pm,'var',dPass):0;}
 // média dos ciclos anteriores no mesmo ponto (só ciclos validados)
 let somaCiclos=0,nCiclos=0;
 for(let k=1;k<=11;k++){
-const pk=shiftPeriodStr(PERIOD.from,-k);
-if(pk.from<RITMO_MIN)continue;
-const g=gastoLiquido(pk.from,addDaysStr(pk.from,dPass-1),'var');
+let g;
+if(PERIOD.custom){const pk=shiftPeriodStr(PERIOD.from,-k);if(pk.from<RITMO_MIN)continue;g=gastoLiquido(pk.from,addDaysStr(pk.from,dPass-1),'var');}
+else{const pk=mesKeyShift(PERIOD.mes,-k);if(pk<RITMO_MIN_MES)continue;g=gastoMes(pk,'var',dPass);}
 if(g>0){somaCiclos+=g;nCiclos++;}
 }
 const mediaCiclos=nCiclos?somaCiclos/nCiclos:null;
@@ -1911,7 +2001,8 @@ const rows=[];
 BILLS.forEach(b=>{
 // fechamento: usa o oficial; se o banco não informa (ex: C6), estima dia 11 do mês do vencimento (ciclo conhecido)
 let closing=b.closing_date;
-if(!closing&&b.due_date){closing=b.due_date.slice(0,8)+'11';}
+const cbill=cartaoPorNome(b.account_name)||CARD_PADRAO;
+if(!closing&&b.due_date){closing=b.due_date.slice(0,8)+String(cbill.start).padStart(2,'0');}
 if(!closing||closing>hoje)return; // só fatura fechada
 const d=new Date(closing+'T12:00:00');
 // corte real do banco: compra feita no próprio dia do fechamento (11) já cai na fatura seguinte
@@ -2012,7 +2103,7 @@ const iso=`${m[3]}-${m[2]}-${m[1]}`;
 const dt=new Date(iso+'T12:00:00');
 if(isNaN(dt.getTime())||dt.getFullYear()<2020||dt.getFullYear()>2035){alert('Data fora do intervalo esperado. Nada foi alterado.');return;}
 const cicloDe=d=>{const[y,mo,dd]=d.split('-').map(Number);const f=dd>=CYCLE?new Date(y,mo-1,CYCLE):new Date(y,mo-2,CYCLE);return `${f.getFullYear()}-${String(f.getMonth()+1).padStart(2,'0')}-${String(f.getDate()).padStart(2,'0')}`;};
-const mudouCiclo=cicloDe(t.date||iso)!==cicloDe(iso);
+const mudouCiclo=mesDaTx(t,t.date||iso)!==mesDaTx(t,iso);
 if(!confirm(`Confirmar a alteração da data?\n\n"${t.desc}" — ${fmt(t.value)}\n${atualBr} → ${novoBr}${mudouCiclo?'\n\n⚠ A transação MUDA DE CICLO (afeta Painel, Ritmo e conferência de fatura).':''}`))return;
 await logAndUpdate(id,'date',iso);
 render();
@@ -2115,22 +2206,19 @@ const id=e.target.dataset.id,f=e.target.dataset.f,v=e.target.value;
 await logAndUpdate(id,f,v);
 }
 },true);
-$('p-de').addEventListener('change',()=>{PERIOD.from=$('p-de').value;render();});
-$('p-ate').addEventListener('change',()=>{PERIOD.to=$('p-ate').value;render();});
+$('p-de').addEventListener('change',()=>{PERIOD={...PERIOD,from:$('p-de').value,custom:true};render();});
+$('p-ate').addEventListener('change',()=>{PERIOD={...PERIOD,to:$('p-ate').value,custom:true};render();});
 $('btn-ciclo').addEventListener('click',()=>{PERIOD=cicloAtual();render();});
 function shiftCycle(dir){
 // desloca o ciclo selecionado em ±1 mês, mantendo o padrão do app (dia 11 → dia 10)
-const [y,m]=PERIOD.from.split('-').map(Number);
-const f=new Date(y,(m-1)+dir,CYCLE);
-const t=new Date(y,(m-1)+dir+1,CYCLE-1);
-const iso=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
-PERIOD={from:iso(f),to:iso(t)};
+const base=PERIOD.custom?mesDaData(PERIOD.from):PERIOD.mes;
+PERIOD=periodoDoMes(mesKeyShift(base,dir));
 render();
 }
 $('btn-ciclo-prev').addEventListener('click',()=>shiftCycle(-1));
 $('btn-ciclo-next').addEventListener('click',()=>shiftCycle(1));
 $('btn-export').addEventListener('click',()=>{
-const mtxFull=TX.filter(t=>!t.deleted&&t.validated!==false&&(t.date||'')>=PERIOD.from&&(t.date||'')<=PERIOD.to);
+const mtxFull=TX.filter(t=>!t.deleted&&t.validated!==false&&noPeriodo(t));
 // exporta exatamente o que a tabela mostra: mesmos filtros e mesma ordenação
 const mtx=applySort(applyFilters(mtxFull));
 if(!mtx.length){alert(mtxFull.length?'Nenhuma transação visível com os filtros atuais — ajuste os filtros ou limpe-os pra exportar.':'Não há transações no período selecionado.');return;}
@@ -2197,18 +2285,15 @@ const linked=allSplits.filter(s=>s.paid_tx_id===txId);
 const unpaid=allSplits.filter(s=>!s.paid_tx_id).sort((a,b)=>(b.parent.date||'').localeCompare(a.parent.date||''));
 $('linksplit-atual').innerHTML=linked.length?'<div class="label" style="margin-top:8px">Já vinculado a:</div>'+linked.map(s=>`<div class="row" style="font-size:12px;margin-top:6px"><span>${s.people?.name||'?'} — ${fmt(s.amount)} <span class="dim">(${s.parent.desc}, ${(s.parent.date||'').split('-').reverse().join('/')})</span></span><button class="btn-sm" style="color:var(--red)" onclick="unlinkSplit('${s.id}')">Desvincular</button></div>`).join('')+`<div style="margin-top:6px"><button class="btn-sm" style="color:var(--red)" onclick="unlinkAllFromTx('${txId}')">Desvincular todas (${linked.length}) deste recebimento</button></div>`:'';
 // vínculo em lote por pessoa E ciclo (11→10): o Pix do acerto quita o pacote do ciclo fechado
-function cicloDe(dateStr){
-if(!dateStr)return{key:'sem-data',label:'sem data'};
-const[y,m,d]=dateStr.split('-').map(Number);
-const f=d>=11?new Date(y,m-1,11):new Date(y,m-2,11);
-const t=new Date(f.getFullYear(),f.getMonth()+1,10);
-const iso=x=>new Date(x.getTime()-x.getTimezoneOffset()*60000).toISOString().slice(0,10);
-return{key:iso(f),label:iso(f).split('-').reverse().join('/').slice(0,5)+'→'+iso(t).split('-').reverse().join('/').slice(0,5)};
+function cicloDe(tx){
+if(!tx||!tx.date)return{key:'sem-data',label:'sem data'};
+const mes=mesDaTx(tx);const p=periodoDoMes(mes);
+return{key:mes,label:rotuloMes(mes)+' ('+ddmm(p.from)+'→'+ddmm(p.to)+')'};
 }
 window.__LINK_GROUPS={};
 const grupos={};
 unpaid.forEach(s=>{
-const cic=cicloDe(s.parent.date);
+const cic=cicloDe(s.parent);
 const k=(s.person_id||'?')+'|'+cic.key;
 if(!grupos[k])grupos[k]={name:s.people?.name||'?',ciclo:cic.label,cicloKey:cic.key,ids:[],itens:[],total:0};
 grupos[k].ids.push(s.id);grupos[k].itens.push({id:s.id,amount:Number(s.amount),date:s.parent.date||''});grupos[k].total+=Number(s.amount);
