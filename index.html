@@ -2002,7 +2002,8 @@ BILLS.forEach(b=>{
 // fechamento: usa o oficial; se o banco não informa (ex: C6), estima dia 11 do mês do vencimento (ciclo conhecido)
 let closing=b.closing_date;
 const cbill=cartaoPorNome(b.account_name)||CARD_PADRAO;
-if(!closing&&b.due_date){closing=b.due_date.slice(0,8)+String(cbill.start).padStart(2,'0');}
+// sem fechamento oficial, ou fatura lida do e-mail (que grava sempre dia 11): estima pelo dia de fechamento do próprio cartão
+if((!closing||String(b.id||'').startsWith('email:'))&&b.due_date){closing=b.due_date.slice(0,8)+String(cbill.start).padStart(2,'0');}
 if(!closing||closing>hoje)return; // só fatura fechada
 const d=new Date(closing+'T12:00:00');
 // corte real do banco: compra feita no próprio dia do fechamento (11) já cai na fatura seguinte
