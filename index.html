@@ -499,7 +499,9 @@ if(!el||el.tagName!=='INPUT'||el.getAttribute('inputmode')!=='decimal')return;
 const v=(el.value||'').trim();
 if(v.startsWith('=')){
 try{
-const base=Number(el.dataset.base||el.closest('[data-base]')?.dataset.base||0);
+let base=Number(el.dataset.base||el.closest('[data-base]')?.dataset.base||0);
+// lançamento manual: V é o valor digitado no campo Valor do formulário
+if(!base&&el.closest('#split-fields'))base=Number(String(document.getElementById('f-valor')?.value||'').replace(',','.'))||0;
 const r=calcExcel(v,base);
 el.value=(Math.round(r*100)/100).toFixed(2);
 el.dataset.formula=v; // histórico da fórmula: focar no campo traz ela de volta pra edição
@@ -2405,10 +2407,11 @@ const tx=TX.find(t=>t.id===txId);
 $('modal-split').dataset.base=tx?Number(tx.value):0;
 }
 window.splitFrac=(el,n)=>{
-const txId=$('modal-split').dataset.txid;
-const tx=TX.find(t=>t.id===txId);if(!tx)return;
+let total;
+if(el.closest('#split-fields'))total=Number(String($('f-valor').value||'').replace(',','.'))||0; // lançamento manual
+else{const tx=TX.find(t=>t.id===$('modal-split').dataset.txid);if(!tx)return;total=Number(tx.value);}
 const inp=el.closest('.split-row').querySelector('input[inputmode=decimal]');
-if(inp)inp.value=(Number(tx.value)/n).toFixed(2);
+if(inp){inp.value=(total/n).toFixed(2);delete inp.dataset.formula;inp.removeAttribute('title');}
 };
 window.openSplit=async(txId)=>{
 const tx=TX.find(t=>t.id===txId);if(!tx)return;
@@ -2544,7 +2547,7 @@ renderCatChips();
 };
 $('btn-add-split').onclick=()=>{
 const div=document.createElement('div');div.className='split-row';
-div.innerHTML=`<select style="flex:2">${PEOPLE.map(p=>`<option value="${p.id}">${p.name}</option>`).join('')}</select><input type="text" inputmode="decimal" placeholder="Valor" style="flex:1" step="0.01"><button class="btn-sm" onclick="this.parentElement.remove()">✕</button>`;
+div.innerHTML=`<select style="flex:2">${PEOPLE.map(p=>`<option value="${p.id}">${p.name}</option>`).join('')}</select><input type="text" inputmode="decimal" placeholder="Valor ou =V/2" style="flex:1" step="0.01"><span style="display:inline-flex;gap:3px"><button type="button" class="btn-sm" style="padding:4px 7px;font-size:10px" onclick="splitFrac(this,2)">÷2</button><button type="button" class="btn-sm" style="padding:4px 7px;font-size:10px" onclick="splitFrac(this,3)">÷3</button><button type="button" class="btn-sm" style="padding:4px 7px;font-size:10px" onclick="splitFrac(this,4)">÷4</button></span><button class="btn-sm" onclick="this.parentElement.remove()">✕</button>`;
 $('split-fields').appendChild(div);
 };
 $('btn-save').onclick=async()=>{
