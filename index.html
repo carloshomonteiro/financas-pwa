@@ -1295,7 +1295,7 @@ det+=`<div style="margin-top:8px;text-align:right"><button class="logout" onclic
 return `<div style="border-bottom:1px solid var(--line);padding:9px 2px;cursor:pointer" onclick="fcToggle(${i})">
 <div class="row" style="font-size:13px;align-items:center;gap:8px">
 <span style="width:18px;text-align:center;flex:none">${statusIcon}</span>
-<span style="flex:1;min-width:0"><b>${f.desc}</b>${vezes>1?' <span class="dim" style="font-size:10px">'+vezes+'×/mês</span>':''}${obsDot}<br><span class="dim" style="font-size:10px">${sub}</span></span>
+<span style="flex:1;min-width:0"><b>${f.desc}</b>${vezes>1?' <span class="dim" style="font-size:10px">'+vezes+'×/mês</span>':''}${obsDot}${f.vencimento?(()=>{const hj=isoD(new Date());const vencida=!dispensada&&!completa&&hj>=FC_PERIOD.from&&hj<=FC_PERIOD.to&&Number(hj.slice(8,10))>Number(f.vencimento);return ` <span style="font-size:10px;color:${vencida?'var(--red)':'var(--dim)'}">· ${vencida?'vencida':'vence'} dia ${String(f.vencimento).padStart(2,'0')}</span>`;})():''}<br><span class="dim" style="font-size:10px">${sub}</span>${f.obs_fixa?`<br><span style="font-size:10px;color:var(--gold)">📌 ${f.obs_fixa}</span>`:''}</span>
 ${valHtml}
 </div>
 <div class="fc-det" style="display:${abertoRow?'block':'none'}" onclick="event.stopPropagation()">${det}</div>
@@ -1363,10 +1363,19 @@ const novoValStr=prompt('Valor previsto TOTAL neste mês (R$)'+(Number(f.vezes||
 if(novoValStr===null)return;
 const novoVal=Number(novoValStr.replace(',','.'));
 if(isNaN(novoVal)){alert('Valor inválido');return;}
-const novaObs=prompt('Observação (deixe vazio pra limpar):',meta?.obs||'');
+const novaObs=prompt('Observação FIXA — aparece em todos os meses (ex: inscrição do IPTU). Deixe vazio pra limpar:',f.obs_fixa??(meta?.obs||''));
 if(novaObs===null)return;
-if(meta)await sb.from('fixed_checks').update({valor_previsto:novoVal,obs:novaObs||null}).eq('id',meta.id);
-else await sb.from('fixed_checks').insert({cycle_from:FC_PERIOD.from,forecast_desc:f.desc,status:'previsto',valor_previsto:novoVal,obs:novaObs||null,ocorrencia:0});
+const vencStr=prompt('Vencimento: dia do mês (1 a 31). Deixe vazio se não tiver:',f.vencimento||'');
+if(vencStr===null)return;
+const venc=vencStr.trim()?parseInt(vencStr,10):null;
+if(venc!==null&&(isNaN(venc)||venc<1||venc>31)){alert('Dia de vencimento inválido.');return;}
+if(Math.abs(novoVal-valAtual)>0.009){
+if(meta)await sb.from('fixed_checks').update({valor_previsto:novoVal}).eq('id',meta.id);
+else await sb.from('fixed_checks').insert({cycle_from:FC_PERIOD.from,forecast_desc:f.desc,status:'previsto',valor_previsto:novoVal,ocorrencia:0});
+}
+await sb.from('forecasts').update({obs_fixa:novaObs.trim()||null,vencimento:venc}).eq('desc',f.desc);
+// a observação deste mês que virou fixa não precisa mais ficar repetida no mês
+if(meta&&meta.obs&&meta.obs===novaObs.trim())await sb.from('fixed_checks').update({obs:null}).eq('id',meta.id);
 await load();
 };
 window.fixedCheckPay=async(i)=>{
