@@ -1660,7 +1660,7 @@ sumSplitDiscount+=(Number(t.value)-sal);
 h+=`<tr style="cursor:pointer" title="Toque pra ver os detalhes" onclick="txRowClick(event,'${t.id}')">
 <td class="mono dim" style="cursor:pointer;text-decoration:underline dotted" title="Corrigir data (ex: compra que caiu na fatura seguinte)" onclick="editTxDate('${t.id}')">${(t.date||'').split('-').reverse().join('/')}</td>
 <td><input class="row-edit-text desc-input" data-id="${t.id}" data-f="desc" value="${descVal}">${splitBadges?'<br>'+splitBadges:''}</td>
-<td class="mono ${t.internal?'':(t.type==='income'?'green':'red')}" ${t.internal?'style="color:#e8e8e8"':''}>${fmt(t.value)}${t.internal?'<br><span class="dim" style="font-size:9px">'+(ehAcerto(t)?'acerto · interna':'interna')+'</span>':''}</td>
+<td class="mono ${t.internal?'':(t.type==='income'?'green':'red')}" ${!t.pluggy_id?` style="cursor:pointer;text-decoration:underline dotted${t.internal?';color:#e8e8e8':''}" title="Lançamento manual: toque pra corrigir o valor" onclick="editTxValue('${t.id}')"`:(t.internal?'style="color:#e8e8e8"':'')}>${fmt(t.value)}${t.internal?'<br><span class="dim" style="font-size:9px">'+(ehAcerto(t)?'acerto · interna':'interna')+'</span>':''}</td>
 <td class="mono dim">${fmt(sal)}</td>
 <td><select data-id="${t.id}" data-f="type" class="row-edit"><option value="expense" ${t.type==='expense'?'selected':''}>Desp.</option><option value="income" ${t.type==='income'?'selected':''}>Rec.</option></select></td>
 <td><select data-id="${t.id}" data-f="nature" class="row-edit"><option value="fixa" ${t.nature==='fixa'?'selected':''}>Fixa</option><option value="variavel" ${t.nature!=='fixa'?'selected':''}>Var.</option></select></td>
@@ -1699,7 +1699,7 @@ const descVal=(t.desc||'').replace(/"/g,'&quot;');
 h+=`<tr style="cursor:pointer" title="Toque pra ver os detalhes" onclick="txRowClick(event,'${t.id}')">
 <td class="mono dim" style="cursor:pointer;text-decoration:underline dotted" title="Corrigir data (ex: compra que caiu na fatura seguinte)" onclick="editTxDate('${t.id}')">${(t.date||'').split('-').reverse().join('/')}</td>
 <td><input class="row-edit-text desc-input" data-id="${t.id}" data-f="desc" value="${descVal}">${splitBadges?'<br>'+splitBadges:''}</td>
-<td class="mono ${t.type==='income'?'green':'red'}">${fmt(t.value)}</td>
+<td class="mono ${t.type==='income'?'green':'red'}" ${!t.pluggy_id?` style="cursor:pointer;text-decoration:underline dotted" title="Lançamento manual: toque pra corrigir o valor" onclick="editTxValue('${t.id}')"`:''}>${fmt(t.value)}</td>
 <td class="mono dim">${fmt(saldoOf(t))}</td>
 <td><select data-id="${t.id}" data-f="type" class="row-edit"><option value="expense" ${t.type==='expense'?'selected':''}>Desp.</option><option value="income" ${t.type==='income'?'selected':''}>Rec.</option></select></td>
 <td><select data-id="${t.id}" data-f="nature" class="row-edit"><option value="fixa" ${t.nature==='fixa'?'selected':''}>Fixa</option><option value="variavel" ${t.nature!=='fixa'?'selected':''}>Var.</option></select></td>
@@ -2101,6 +2101,29 @@ await sb.from('fixed_checks').insert({cycle_from:cicloTx.from,forecast_desc:nome
 alert(parcTxt?('✓ "'+nome+'" no plano até '+validUntil.split('-').reverse().join('/')+' ('+obs+' já marcada como paga). As próximas parcelas aparecem em aberto nas Previsões, mês a mês.'):('✓ "'+nome+'" adicionada ao plano como conta perene, e o pagamento deste mês já está marcado.'));
 await load();
 }
+// valor só é editável em lançamento manual (o que vem do banco/fatura é a verdade do extrato)
+window.editTxValue=async(id)=>{
+const t=TX.find(x=>x.id===id);if(!t||t.pluggy_id)return;
+const r=prompt(`Corrigir o valor de "${t.desc}"\n\nValor atual: ${fmt(t.value)}\nNovo valor (aceita fórmula, ex: =66+40):`,Number(t.value).toFixed(2));
+if(r===null)return;
+let novo;const s=r.trim();
+try{novo=s.startsWith('=')?calcExcel(s,Number(t.value)):(s.includes(',')?Number(s.replace(/\./g,'').replace(',','.')):Number(s));}catch(e){alert('Fórmula inválida: '+e.message);return;}
+novo=Math.round(Math.abs(novo)*100)/100;
+if(!novo||isNaN(novo)){alert('Valor inválido. Nada foi alterado.');return;}
+if(Math.abs(novo-Number(t.value))<0.005)return;
+const sp=SPLITS[id]||[];
+const somaPos=sp.filter(s=>Number(s.amount)>0).reduce((s,x)=>s+Number(x.amount),0);
+let aviso='';
+if(ehAcerto(t)&&sp.length)aviso='\n\nAcerto: a parte da pessoa é mantida e o reembolso é recalculado.';
+else if(somaPos>novo)aviso='\n\n⚠ As divisões ('+fmt(somaPos)+') passam a ser maiores que o novo valor. Revise no ÷ depois.';
+if(!confirm(`Confirmar o novo valor de "${t.desc}"?\n\n${fmt(t.value)} → ${fmt(novo)}${aviso}`))return;
+if(ehAcerto(t)){
+// mantém a parte dela (total antigo − reembolso) e recalcula o reembolso sobre o total novo
+for(const s of sp)if(Number(s.amount)<0){const parte=Number(t.value)-Math.abs(Number(s.amount));await sb.from('transaction_splits').update({amount:-Math.max(0,Math.round((novo-parte)*100)/100)}).eq('id',s.id);}
+}
+await logAndUpdate(id,'value',novo);
+await load();
+};
 window.editTxDate=async(id)=>{
 const t=TX.find(x=>x.id===id);if(!t)return;
 const atualBr=(t.date||'').split('-').reverse().join('/');
