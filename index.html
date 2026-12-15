@@ -1196,7 +1196,7 @@ let best=null,bestScore=0,bestSaldo=0,bestWhy='';
 const REJ=new Set(SUG_REJECTS.map(r=>r.forecast_desc+'|'+r.tx_id));
 mtxFC.filter(t=>t.type==='expense'&&(!t.internal||ehAcerto(t))).forEach(t=>{
 if(REJ.has(f.desc+'|'+t.id))return; // sugestão recusada pelo usuário pra esta conta
-if(FIXED_CHECKS.some(k=>k.cycle_from===FC_PERIOD.from&&k.tx_id===t.id))return; // já vinculada a alguma conta neste mês
+if(FIXED_CHECKS.some(k=>k.tx_id===t.id&&k.status==='pago'))return; // já vinculada a alguma conta fixa (de qualquer mês)
 const saldoT=Math.max(0,saldoOf(t));
 const simF=descSim(t.desc,f.desc);
 const simL=lastTx?descSim(t.desc,lastTx.desc):0;
@@ -1391,12 +1391,12 @@ await load();
 };
 function renderFixedLinkList(i,termo){
 const f=(window.__FCA||FC)[i];if(!f)return;
-const jaVinculadas=new Set(FIXED_CHECKS.filter(k=>k.cycle_from===FC_PERIOD.from&&k.tx_id).map(k=>k.tx_id));
+const esgotada=t=>usoFixas(t.id)>=Math.max(0,saldoOf(t))-0.009;
 const buscando=(termo||'').trim().length>=2;
 
 const tNorm=normTxt(termo||'').join(' ');
 let mtx2=TX.filter(t=>{
-if(t.deleted||t.validated===false||t.type!=='expense'||(t.internal&&!ehAcerto(t))||jaVinculadas.has(t.id))return false;
+if(t.deleted||t.validated===false||t.type!=='expense'||(t.internal&&!ehAcerto(t))||(usoFixas(t.id)>0&&esgotada(t)))return false;
 const d=t.date||'';
 if(buscando)return d>=addDaysStr(FC_PERIOD.from,-120)&&d<=addDaysStr(FC_PERIOD.to,6); // busca: janela ampla
 {const cc=cartaoDaTx(t);if(cc){const jc=janelaCartaoMes(FC_PERIOD.from,cc.start);return d>=jc.from&&d<=jc.to;}} // cartão: fatura do próprio cartão paga neste mês
@@ -1404,14 +1404,14 @@ return d>=addDaysStr(FC_PERIOD.from,-6)&&d<=addDaysStr(FC_PERIOD.to,6); // à vi
 });
 if(buscando)mtx2=mtx2.filter(t=>normTxt(t.desc).join(' ').includes(tNorm)||t.desc.toLowerCase().includes(termo.toLowerCase().trim()));
 const cands=mtx2.map(t=>{const saldo=saldoOf(t);return{t,saldo,score:descSim(t.desc,f.desc)*2+(t.nature==='fixa'?0.5:0)-Math.abs(saldo-Number(f.amount))/Math.max(Number(f.amount),1)*0.3};}).sort((a,b)=>buscando?(b.t.date||'').localeCompare(a.t.date||''):(b.score-a.score)).slice(0,buscando?20:12);
-const ocultas=FIXED_CHECKS.filter(k=>k.cycle_from===FC_PERIOD.from&&k.tx_id).length;
+const ocultas=[...new Set(FIXED_CHECKS.filter(k=>k.tx_id&&k.status==='pago').map(k=>k.tx_id))].filter(id=>{const tt=TX.find(x=>x.id===id);return !tt||usoFixas(id)>=Math.max(0,saldoOf(tt))-0.009;}).length;
 $('fixedlink-list').innerHTML='<div class="msg" style="margin-top:0">Conta: <b>'+f.desc+'</b> (previsto '+fmt(f.amount)+') — o vínculo usa o <b>saldo após divisões</b> (sua parte).</div>'+(cands.length?cands.map(cd=>{
 const temDiv=Math.abs(cd.saldo-Number(cd.t.value))>0.009;
 return `<div class="row" style="font-size:12px;margin-top:8px;align-items:center;gap:6px">
-<span style="flex:1;min-width:0"><b>${cd.t.desc}</b><br><span class="dim">${(cd.t.date||'').split('-').reverse().join('/')} · ${temDiv?`total ${fmt(cd.t.value)} · <b>sua parte ${fmt(cd.saldo)}</b>`:fmt(cd.t.value)}${cd.t.nature==='fixa'?' · fixa':''}</span></span>
+<span style="flex:1;min-width:0"><b>${cd.t.desc}</b><br><span class="dim">${(cd.t.date||'').split('-').reverse().join('/')} · ${temDiv?`total ${fmt(cd.t.value)} · <b>sua parte ${fmt(cd.saldo)}</b>`:fmt(cd.t.value)}${cd.t.nature==='fixa'?' · fixa':''}</span>${usoFixas(cd.t.id)>0?'<br><span style="font-size:11px;color:var(--gold)">já usada em '+vinculosFixas(cd.t.id).map(k=>k.forecast_desc+' ('+MESES_PT[Number(k.cycle_from.slice(5,7))-1].slice(0,3).toLowerCase()+'/'+k.cycle_from.slice(2,4)+')').join(', ')+' · sobra '+fmt(Math.max(0,cd.saldo-usoFixas(cd.t.id)))+'</span>':''}</span>
 <button class="btn-sm" onclick="fixedLinkConfirm(${i},'${cd.t.id}')">Vincular</button>
 </div>`;
-}).join(''):'<div class="msg">'+(buscando?'Nada encontrado com esse termo nos últimos 120 dias.':'Nenhuma despesa no período.')+'</div>')+(ocultas?'<div class="dim" style="font-size:10px;margin-top:10px">'+ocultas+' transação(ões) já vinculada(s) a contas deste mês ficam ocultas.</div>':'');
+}).join(''):'<div class="msg">'+(buscando?'Nada encontrado com esse termo nos últimos 120 dias.':'Nenhuma despesa no período.')+'</div>')+(ocultas?'<div class="dim" style="font-size:10px;margin-top:10px">'+ocultas+' transação(ões) já usada(s) em contas fixas (de qualquer mês) ficam ocultas. As usadas só em parte aparecem com o que sobra.</div>':'');
 }
 window.fixedLinkOpen=(i)=>{
 $('fixedlink-search').value='';
@@ -1423,7 +1423,8 @@ window.fixedLinkConfirm=async(i,txId)=>{
 const f=(window.__FCA||FC)[i];const t=TX.find(x=>x.id===txId);
 if(!f||!t)return;
 $('modal-fixedlink').classList.add('hidden');
-const valorLiq=Math.max(0,saldoOf(t)); // sua parte após divisões
+const jaUsado=usoFixas(t.id);
+const valorLiq=Math.max(0,Math.round((saldoOf(t)-jaUsado)*100)/100); // sua parte após divisões, menos o que já pagou outras contas
 const checks=FIXED_CHECKS.filter(k=>k.cycle_from===FC_PERIOD.from&&k.forecast_desc===f.desc);
 const meta=checks.find(k=>Number(k.ocorrencia||0)===0)||null;
 const pagos=checks.filter(k=>k.status==='pago'&&Number(k.ocorrencia||0)>0);
@@ -1431,7 +1432,7 @@ const mensal=Number(meta?.valor_previsto??f.amount);
 const sumPago=pagos.reduce((s,k)=>s+Number(k.valor||0),0);
 const vezes=Math.max(1,Number(f.vezes||1));
 // valor editável: só parte da transação pode ser desta conta
-const valStr=prompt(`Quanto desta transação quita "${f.desc}"?\n(sua parte da transação: ${fmt(valorLiq)} · falta na conta: ${fmt(Math.max(0,mensal-sumPago))})`,valorLiq.toFixed(2));
+const valStr=prompt(`Quanto desta transação quita "${f.desc}"?\n(disponível nesta transação: ${fmt(valorLiq)}${jaUsado>0?' — já usou '+fmt(jaUsado)+' em outras contas':''} · falta na conta: ${fmt(Math.max(0,mensal-sumPago))})`,valorLiq.toFixed(2));
 if(valStr===null)return;
 const val=Number(valStr.replace(',','.'));
 if(isNaN(val)||val<=0){alert('Valor inválido — nada foi vinculado.');return;}
@@ -1494,6 +1495,9 @@ await sb.from('transactions').update({[a.field]:val}).eq('id',a.transaction_id);
 await sb.from('audit_log').insert({transaction_id:a.transaction_id,action:'restore',field:a.field,old_value:a.new_value,new_value:a.old_value});
 load();
 };
+// uso de uma transação em contas fixas de qualquer mês (uma transação não pode pagar a mesma coisa duas vezes)
+function usoFixas(txId){return FIXED_CHECKS.filter(k=>k.tx_id===txId&&k.status==='pago').reduce((s,k)=>s+Number(k.valor||0),0);}
+function vinculosFixas(txId){return FIXED_CHECKS.filter(k=>k.tx_id===txId&&k.status==='pago');}
 function saldoOf(t){const sp=SPLITS[t.id]||[];if(ehAcerto(t))return sp.reduce((s,x)=>s-Math.min(0,Number(x.amount)),0);const splitTotal=sp.reduce((s,x)=>s+Number(x.amount),0);return Number(t.value)-splitTotal;}
 // gasto de um ciclo: cada transação no ciclo do seu cartão; dLimit = só os primeiros N dias de cada janela (comparar "mesmo ponto")
 function gastoMes(mes,nature,dLimit){
