@@ -462,7 +462,7 @@ const SB_KEY='sb_publishable_ALciIAXd79y_flcDKvsgzA_t84qYiXz';
 const FN_URL=SB_URL+'/functions/v1/gemini';
 let CATS=['Outros'];
 const PAY_METHODS=['Conta Corrente','Cartão de Crédito','Boleto','Conta','Dinheiro','Acerto','Outro'];
-// Conta: conta mensal paga por Pix ou boleto — no Painel segue o MÊS DO PAGAMENTO (a fatura do mês M reúne as Contas pagas no mês M-1)
+// Conta: conta mensal paga por Pix ou boleto — no Painel segue o MÊS DO PAGAMENTO (a fatura do mês M reúne as Contas pagas no próprio mês M)
 function ehConta(t){return (t&&t.payment_method)==='Conta';}
 // Acerto: outra pessoa pagou o total e você a reembolsa pela sua parte. A transação é interna e a divisão é negativa (o que você deve a ela)
 function ehAcerto(t){return (t&&t.payment_method)==='Acerto';}
@@ -701,11 +701,11 @@ const conta=ehConta(t);
 const c=conta?null:cartaoDaTx(t);
 const key=date+'|'+(conta?'conta':(c?c.start:'x'));
 if(__CICLO_MEMO.has(key))return __CICLO_MEMO.get(key);
-const r=conta?mesKeyShift(date.slice(0,8)+'01',1):(c?mesFaturaCartao(date,c.start):mesDaData(date));
+const r=conta?date.slice(0,8)+'01':(c?mesFaturaCartao(date,c.start):mesDaData(date));
 __CICLO_MEMO.set(key,r);return r;
 }
 // dias desde o início da janela própria da transação (pra comparar "mesmo ponto" entre ciclos)
-function offsetNoCiclo(t,mes){const c=ehConta(t)?null:cartaoDaTx(t);const ini=ehConta(t)?mesKeyShift(mes,-1):(c?janelaCartaoMes(mes,c.start).from:periodoDoMes(mes).from);return Math.round((new Date(t.date+'T12:00:00')-new Date(ini+'T12:00:00'))/86400000);}
+function offsetNoCiclo(t,mes){const c=ehConta(t)?null:cartaoDaTx(t);const ini=ehConta(t)?mes:(c?janelaCartaoMes(mes,c.start).from:periodoDoMes(mes).from);return Math.round((new Date(t.date+'T12:00:00')-new Date(ini+'T12:00:00'))/86400000);}
 function noPeriodo(t,P){P=P||PERIOD;if(P.custom)return (t.date||'')>=P.from&&(t.date||'')<=P.to;return mesDaTx(t)===P.mes;}
 function cicloAtual(){return periodoDoMes(mesDaData(isoD(new Date())));}
 const MES_ABR=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
@@ -1548,7 +1548,7 @@ if(PERIOD.custom){sel.innerHTML='<option>—</option>';sel.disabled=true;jan.tex
 sel.disabled=false;
 sel.innerHTML=CARD_CYCLES.map(c=>`<option value="${c.key}"${c.key===PERIOD.ref?' selected':''}>${c.nome} · fecha dia ${String(c.start).padStart(2,'0')}</option>`).join('');
 sel.onchange=()=>trocarRefCiclo(sel.value);
-jan.innerHTML=CARD_CYCLES.map(c=>{const j=janelaCartaoMes(PERIOD.mes,c.start);return `Compras ${c.key}: ${ddmm(j.from)}→${ddmm(j.to)}`;}).join(' · ')+` · Pix, débito e receitas: ${ddmm(PERIOD.from)}→${ddmm(PERIOD.to)} · Contas: ${MESES_PT[Number(mesKeyShift(PERIOD.mes,-1).slice(5,7))-1].toLowerCase()} (mês do pagamento)`;
+jan.innerHTML=CARD_CYCLES.map(c=>{const j=janelaCartaoMes(PERIOD.mes,c.start);return `Compras ${c.key}: ${ddmm(j.from)}→${ddmm(j.to)}`;}).join(' · ')+` · Pix, débito e receitas: ${ddmm(PERIOD.from)}→${ddmm(PERIOD.to)} · Contas: ${MESES_PT[Number(PERIOD.mes.slice(5,7))-1].toLowerCase()} (mês do pagamento)`;
 }
 async function trocarRefCiclo(key){
 const novo=cartaoPorKey(key);
