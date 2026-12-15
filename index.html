@@ -461,7 +461,9 @@ const SB_URL='https://liyvselfbeuosdcifybp.supabase.co';
 const SB_KEY='sb_publishable_ALciIAXd79y_flcDKvsgzA_t84qYiXz';
 const FN_URL=SB_URL+'/functions/v1/gemini';
 let CATS=['Outros'];
-const PAY_METHODS=['Conta Corrente','Cartão de Crédito','Boleto','Dinheiro','Outro'];
+const PAY_METHODS=['Conta Corrente','Cartão de Crédito','Boleto','Dinheiro','Acerto','Outro'];
+// Acerto: outra pessoa pagou o total e você a reembolsa pela sua parte. A transação é interna e a divisão é negativa (o que você deve a ela)
+function ehAcerto(t){return (t&&t.payment_method)==='Acerto';}
 const sb=createClient(SB_URL,SB_KEY);
 const $=id=>document.getElementById(id);
 // ===== células de cálculo estilo Excel (=0,3*V · =SOMA(10;5) · =ARRED(100/3;2)) =====
@@ -824,7 +826,7 @@ const pagas=spts.filter(s=>s.paid_tx_id);
 ss.innerHTML=`Divisões de <b>${pessoa?.name||'?'}</b> no período filtrado: ${spts.length} · total <span class="mono gold">${fmt(tot)}</span> · em aberto <span class="mono red">${fmt(abertas.reduce((s,x)=>s+Number(x.amount),0))}</span> (${abertas.length}) · pagas <span class="mono green">${fmt(pagas.reduce((s,x)=>s+Number(x.amount),0))}</span> (${pagas.length})`;
 }else ss.innerHTML='';
 }
-const realTx=mtx.filter(t=>t.category!=='Investimento'&&!t.internal);
+const realTx=mtx.filter(t=>t.category!=='Investimento'&&(!t.internal||ehAcerto(t)));
 const rec=realTx.filter(t=>t.type==='income').reduce((s,t)=>s+saldoOf(t),0);
 const desp=realTx.filter(t=>t.type==='expense').reduce((s,t)=>s+saldoOf(t),0);
 const saldo=rec-desp;
@@ -1190,7 +1192,7 @@ const alvoValor=last?Number(last.valor):previstoCiclo;
 const alvoDia=last&&last.paid_date?Number(last.paid_date.slice(8,10)):null;
 let best=null,bestScore=0,bestSaldo=0,bestWhy='';
 const REJ=new Set(SUG_REJECTS.map(r=>r.forecast_desc+'|'+r.tx_id));
-mtxFC.filter(t=>t.type==='expense'&&!t.internal).forEach(t=>{
+mtxFC.filter(t=>t.type==='expense'&&(!t.internal||ehAcerto(t))).forEach(t=>{
 if(REJ.has(f.desc+'|'+t.id))return; // sugestão recusada pelo usuário pra esta conta
 if(FIXED_CHECKS.some(k=>k.cycle_from===FC_PERIOD.from&&k.tx_id===t.id))return; // já vinculada a alguma conta neste mês
 const saldoT=Math.max(0,saldoOf(t));
@@ -1392,7 +1394,7 @@ const buscando=(termo||'').trim().length>=2;
 
 const tNorm=normTxt(termo||'').join(' ');
 let mtx2=TX.filter(t=>{
-if(t.deleted||t.validated===false||t.type!=='expense'||t.internal||jaVinculadas.has(t.id))return false;
+if(t.deleted||t.validated===false||t.type!=='expense'||(t.internal&&!ehAcerto(t))||jaVinculadas.has(t.id))return false;
 const d=t.date||'';
 if(buscando)return d>=addDaysStr(FC_PERIOD.from,-120)&&d<=addDaysStr(FC_PERIOD.to,6); // busca: janela ampla
 {const cc=cartaoDaTx(t);if(cc){const jc=janelaCartaoMes(FC_PERIOD.from,cc.start);return d>=jc.from&&d<=jc.to;}} // cartão: fatura do próprio cartão paga neste mês
@@ -1490,11 +1492,11 @@ await sb.from('transactions').update({[a.field]:val}).eq('id',a.transaction_id);
 await sb.from('audit_log').insert({transaction_id:a.transaction_id,action:'restore',field:a.field,old_value:a.new_value,new_value:a.old_value});
 load();
 };
-function saldoOf(t){const sp=SPLITS[t.id]||[];const splitTotal=sp.reduce((s,x)=>s+Number(x.amount),0);return Number(t.value)-splitTotal;}
+function saldoOf(t){const sp=SPLITS[t.id]||[];if(ehAcerto(t))return sp.reduce((s,x)=>s-Math.min(0,Number(x.amount)),0);const splitTotal=sp.reduce((s,x)=>s+Number(x.amount),0);return Number(t.value)-splitTotal;}
 // gasto de um ciclo: cada transação no ciclo do seu cartão; dLimit = só os primeiros N dias de cada janela (comparar "mesmo ponto")
 function gastoMes(mes,nature,dLimit){
 return TX.filter(t=>{
-if(t.deleted||t.validated===false||t.internal||t.type!=='expense'||!t.date)return false;
+if(t.deleted||t.validated===false||(t.internal&&!ehAcerto(t))||t.type!=='expense'||!t.date)return false;
 if(mesDaTx(t)!==mes)return false;
 if(nature==='fixa'&&t.nature!=='fixa')return false;
 if(nature==='var'&&t.nature==='fixa')return false;
@@ -1504,7 +1506,7 @@ return true;
 }
 function gastoLiquido(from,to,nature){
 return TX.filter(t=>{
-if(t.deleted||t.validated===false||t.internal||t.type!=='expense')return false;
+if(t.deleted||t.validated===false||(t.internal&&!ehAcerto(t))||t.type!=='expense')return false;
 if((t.date||'')<from||(t.date||'')>to)return false;
 if(nature==='fixa'&&t.nature!=='fixa')return false;
 if(nature==='var'&&t.nature==='fixa')return false;
@@ -1652,7 +1654,7 @@ sumSplitDiscount+=(Number(t.value)-sal);
 h+=`<tr style="cursor:pointer" title="Toque pra ver os detalhes" onclick="txRowClick(event,'${t.id}')">
 <td class="mono dim" style="cursor:pointer;text-decoration:underline dotted" title="Corrigir data (ex: compra que caiu na fatura seguinte)" onclick="editTxDate('${t.id}')">${(t.date||'').split('-').reverse().join('/')}</td>
 <td><input class="row-edit-text desc-input" data-id="${t.id}" data-f="desc" value="${descVal}">${splitBadges?'<br>'+splitBadges:''}</td>
-<td class="mono ${t.internal?'':(t.type==='income'?'green':'red')}" ${t.internal?'style="color:#e8e8e8"':''}>${fmt(t.value)}${t.internal?'<br><span class="dim" style="font-size:9px">interna</span>':''}</td>
+<td class="mono ${t.internal?'':(t.type==='income'?'green':'red')}" ${t.internal?'style="color:#e8e8e8"':''}>${fmt(t.value)}${t.internal?'<br><span class="dim" style="font-size:9px">'+(ehAcerto(t)?'acerto · interna':'interna')+'</span>':''}</td>
 <td class="mono dim">${fmt(sal)}</td>
 <td><select data-id="${t.id}" data-f="type" class="row-edit"><option value="expense" ${t.type==='expense'?'selected':''}>Desp.</option><option value="income" ${t.type==='income'?'selected':''}>Rec.</option></select></td>
 <td><select data-id="${t.id}" data-f="nature" class="row-edit"><option value="fixa" ${t.nature==='fixa'?'selected':''}>Fixa</option><option value="variavel" ${t.nature!=='fixa'?'selected':''}>Var.</option></select></td>
@@ -2164,6 +2166,21 @@ for(const[f,n]of mud)await logAndUpdate(id,f,n||null);
 $('modal-txdetail').classList.add('hidden');
 render();
 };
+async function acertoFlow(id,vira){
+const t=TX.find(x=>x.id===id);if(!t)return false;
+const sp=SPLITS[id]||[];
+if(vira){
+if(!confirm(`Acerto: a pessoa da divisão pagou "${t.desc}" (${fmt(t.value)}) e você a reembolsa pela sua parte.\n\nA transação passa a ser interna (o valor total não entra no seu gasto) e a divisão fica negativa: desconta do que a pessoa te deve e entra no seu gasto do período.${sp.length?'\n\nAs divisões já lançadas viram o valor que você reembolsa.':'\n\nDepois, use ÷ na transação pra dizer quanto você reembolsa a ela.'}\n\nConfirmar?`))return false;
+if(!t.internal)await logAndUpdate(id,'internal',true);
+for(const s of sp)if(Number(s.amount)>0)await sb.from('transaction_splits').update({amount:-Number(s.amount)}).eq('id',s.id);
+}else{
+if(!confirm(`Tirar "${t.desc}" do modo Acerto?\n\nA transação deixa de ser interna e as divisões negativas voltam a ser positivas (a pessoa te deve).`))return false;
+if(t.internal)await logAndUpdate(id,'internal',false);
+for(const s of sp)if(Number(s.amount)<0)await sb.from('transaction_splits').update({amount:Math.abs(Number(s.amount))}).eq('id',s.id);
+}
+await load();
+return true;
+}
 async function logAndUpdate(id,field,newVal){
 const row=TX.find(t=>t.id===id);
 const oldVal=row?row[field]:null;
@@ -2191,6 +2208,8 @@ await logAndUpdate(id,'category',name);
 render();
 return;
 }
+const antesPM=f==='payment_method'?(TX.find(x=>x.id===id)||{}).payment_method:null;
+if(f==='payment_method'&&(v==='Acerto')!==(antesPM==='Acerto')){if(!(await acertoFlow(id,v==='Acerto'))){render();return;}}
 await logAndUpdate(id,f,v);
 if(f==='nature'&&v==='fixa'){await fixaFlow(id);}
 render();
@@ -2393,7 +2412,7 @@ if(inp)inp.value=(Number(tx.value)/n).toFixed(2);
 };
 window.openSplit=async(txId)=>{
 const tx=TX.find(t=>t.id===txId);if(!tx)return;
-$('modal-split-desc').textContent=`${tx.desc} — ${fmt(tx.value)}`;
+$('modal-split-desc').innerHTML=ehAcerto(tx)?`${tx.desc} — ${fmt(tx.value)}<br><span style="color:var(--gold)">Acerto: a pessoa pagou o total. Informe quanto você reembolsa a ela (sua parte). O valor fica negativo na divisão dela e entra no seu gasto.</span>`:`${tx.desc} — ${fmt(tx.value)}`;
 $('modal-split').dataset.txid=txId;
 setSplitBase();
 const existing=SPLITS[txId]||[];
@@ -2404,7 +2423,7 @@ $('modal-split').classList.remove('hidden');
 function renderSplitRows(rows){
 $('modal-split-rows').innerHTML=rows.map((r,i)=>`<div class="split-row">
 <select data-i="${i}" style="min-width:0;flex:1">${PEOPLE.map(p=>`<option value="${p.id}" ${p.id===r.person_id?'selected':''}>${p.name}</option>`).join('')}</select>
-<input type="text" inputmode="decimal" data-i="${i}" value="${r.amount}" ${r.formula?`data-formula="${r.formula}" title="ƒ ${r.formula}"`:''} style="width:84px" step="0.01">
+<input type="text" inputmode="decimal" data-i="${i}" value="${Math.abs(Number(r.amount))}" ${r.formula?`data-formula="${r.formula}" title="ƒ ${r.formula}"`:''} style="width:84px" step="0.01">
 <span style="display:inline-flex;gap:3px"><button class="btn-sm" style="padding:4px 7px;font-size:10px" title="metade" onclick="splitFrac(this,2)">÷2</button><button class="btn-sm" style="padding:4px 7px;font-size:10px" title="um terço" onclick="splitFrac(this,3)">÷3</button><button class="btn-sm" style="padding:4px 7px;font-size:10px" title="um quarto" onclick="splitFrac(this,4)">÷4</button></span>
 <button class="btn-sm" onclick="this.parentElement.remove()">✕</button>
 ${r.formula?`<span class="dim" style="flex-basis:100%;font-size:10px;margin-top:-2px">ƒ ${r.formula}</span>`:''}
@@ -2448,7 +2467,8 @@ $('btn-save-split').onclick=async()=>{
 const txId=$('modal-split').dataset.txid;
 await sb.from('transaction_splits').delete().eq('transaction_id',txId);
 const rows=[...$('modal-split-rows').querySelectorAll('.split-row')];
-const inserts=rows.map(r=>{const sel=r.querySelector('select');const inp=r.querySelector('input[inputmode="decimal"]');return{transaction_id:txId,person_id:sel.value,amount:parseFloat(inp.value)||0,formula:inp.dataset.formula||null};}).filter(r=>r.amount>0);
+const acertoTx=ehAcerto(TX.find(t=>t.id===txId));
+const inserts=rows.map(r=>{const sel=r.querySelector('select');const inp=r.querySelector('input[inputmode="decimal"]');const v=Math.abs(parseFloat(inp.value)||0);return{transaction_id:txId,person_id:sel.value,amount:acertoTx?-v:v,formula:inp.dataset.formula||null};}).filter(r=>r.amount!==0);
 if(inserts.length)await sb.from('transaction_splits').insert(inserts);
 $('modal-split').classList.add('hidden');load();
 };
@@ -2528,13 +2548,13 @@ $('btn-save').onclick=async()=>{
 const valor=parseFloat(($('f-valor').value||'').replace(',','.'));
 if(!$('f-desc').value||isNaN(valor)||valor<=0){$('save-msg').textContent='Preencha descrição e valor válidos.';return;}
 $('btn-save').disabled=true;
-const{data:inserted,error}=await sb.from('transactions').insert({desc:$('f-desc').value,value:valor,type:form.type,category:form.category,nature:form.nature,date:$('f-data').value||hoje(),source:'pwa',payment_method:form.paymentMethod}).select();
+const{data:inserted,error}=await sb.from('transactions').insert({desc:$('f-desc').value,value:valor,type:form.type,category:form.category,nature:form.nature,date:$('f-data').value||hoje(),source:'pwa',payment_method:form.paymentMethod,internal:form.paymentMethod==='Acerto'}).select();
 $('btn-save').disabled=false;
 if(error){$('save-msg').textContent='Erro: '+error.message;return;}
 const splitRows=[...$('split-fields').querySelectorAll('.split-row')];
 if(splitRows.length&&inserted&&inserted[0]){
 const txId=inserted[0].id;
-const splits=splitRows.map(r=>{const sel=r.querySelector('select');const inp=r.querySelector('input[inputmode="decimal"]');return{transaction_id:txId,person_id:sel.value,amount:parseFloat(inp.value)||0,formula:inp.dataset.formula||null};}).filter(s=>s.amount>0);
+const splits=splitRows.map(r=>{const sel=r.querySelector('select');const inp=r.querySelector('input[inputmode="decimal"]');return{transaction_id:txId,person_id:sel.value,amount:(form.paymentMethod==='Acerto'?-1:1)*Math.abs(parseFloat(inp.value)||0),formula:inp.dataset.formula||null};}).filter(s=>s.amount!==0);
 if(splits.length)await sb.from('transaction_splits').insert(splits);
 }
 $('f-desc').value='';$('f-valor').value='';$('f-data').value=hoje();$('split-fields').innerHTML='';
