@@ -148,7 +148,11 @@ table.tx-table .split-badge{border-radius:99px;background:rgba(148,163,199,.14);
 <div class="row" style="gap:8px;margin-top:4px">
 <input id="p-de" type="date" style="flex:1"><input id="p-ate" type="date" style="flex:1">
 </div>
-<div class="msg" id="p-janelas" style="margin-top:6px"></div>
+<div class="row" style="gap:8px;margin-top:8px;align-items:center">
+<span class="label" style="margin:0;font-size:10px">Cartão de referência:</span>
+<select id="p-ref" style="margin-top:0;flex:1"></select>
+</div>
+<div class="msg" id="p-janelas" style="margin-top:4px"></div>
 <button class="btn-outline" id="btn-ciclo" style="margin-top:10px">Ciclo atual da fatura</button>
 <div class="row" style="gap:8px;margin-top:8px">
 <button class="btn-outline" id="btn-ciclo-prev" style="flex:1;margin-top:0">◀ Ciclo anterior</button>
@@ -680,13 +684,14 @@ function janelaCartaoMes(mes,start){const prev=mesKeyShift(mes,-1);return{from:p
 function mesFaturaCartao(date,start){const d=Number(date.slice(8,10));const m=date.slice(0,8)+'01';return d>=start?mesKeyShift(m,1):m;}
 // cartão de referência do ciclo: o escolhido pra ele ou o último escolhido antes (padrão BTG)
 function refDoMes(mes){let k=null,best='';for(const[m,c]of Object.entries(CYCLE_REFS)){if(m<=mes&&m>best){best=m;k=c;}}return k||'BTG';}
-// transações fora do cartão (Pix, boleto, débito, receitas) seguem o MÊS DO PAGAMENTO:
-// o ciclo da fatura do mês M reúne as compras no cartão desse ciclo e o à vista do mês-calendário M-1
+// janela das transações fora do cartão: começa no dia seguinte ao fim do ciclo anterior e vai até o fim da janela do cartão de referência
 function periodoDoMes(mes){
-const prev=mesKeyShift(mes,-1);
-return{mes,ref:null,from:prev,to:addDiasStr(mes,-1),custom:false};
+const ref=refDoMes(mes);
+const to=janelaCartaoMes(mes,cartaoPorKey(ref).start).to;
+const prevTo=janelaCartaoMes(mesKeyShift(mes,-1),cartaoPorKey(refDoMes(mesKeyShift(mes,-1))).start).to;
+return{mes,ref,from:addDiasStr(prevTo,1),to,custom:false};
 }
-function mesDaData(date){return mesKeyShift(date.slice(0,8)+'01',1);}
+function mesDaData(date){const m=date.slice(0,8)+'01';for(const k of[0,1,-1,2]){const c=mesKeyShift(m,k);const p=periodoDoMes(c);if(date>=p.from&&date<=p.to)return c;}return m;}
 // mês (ciclo) a que a transação pertence: compra no cartão segue o ciclo do próprio cartão; o resto segue a janela do ciclo
 function mesDaTx(t,dateOverride){
 const date=dateOverride||t.date;if(!date)return null;
@@ -788,6 +793,7 @@ INVEST_PLAN=(ipl.data&&ipl.data[0])||null;
 SUG_REJECTS=fsr.data||[];
 CYCLE_REFS={};(prf.data||[]).forEach(r=>{CYCLE_REFS[r.mes]=r.cartao;});__CICLO_MEMO.clear();
 if(!PERIOD.custom)PERIOD=periodoDoMes(PERIOD.mes);
+await checarRefCicloNovo();
 PENDING=TX.filter(t=>!t.deleted&&t.validated===false);
 const vc=$('val-count');if(PENDING.length&&MY_ROLE==='owner'){vc.textContent=PENDING.length;vc.classList.remove('hidden');}else{vc.classList.add('hidden');}
 SPLITS={};(sp.data||[]).forEach(s=>{if(!SPLITS[s.transaction_id])SPLITS[s.transaction_id]=[];SPLITS[s.transaction_id].push(s);});
@@ -800,7 +806,7 @@ $('f-cat').innerHTML=CATS.map(c=>`<button class="chip ${c===form.category?'on':'
 }
 function render(){
 $('p-de').value=PERIOD.from;$('p-ate').value=PERIOD.to;
-$('periodo').textContent=PERIOD.custom?('PERÍODO '+PERIOD.from.split('-').reverse().join('/')+' → '+PERIOD.to.split('-').reverse().join('/')+' (datas livres)'):('PERÍODO · '+rotuloMes(PERIOD.mes).toUpperCase());
+$('periodo').textContent='PERÍODO '+PERIOD.from.split('-').reverse().join('/')+' → '+PERIOD.to.split('-').reverse().join('/')+(PERIOD.custom?' (datas livres)':' · '+rotuloMes(PERIOD.mes)+' · ref. '+cartaoPorKey(PERIOD.ref).key);
 renderPeriodRef();
 const mtx=TX.filter(t=>!t.deleted&&t.validated!==false&&noPeriodo(t));
 CURRENT_MTX=mtx;
@@ -1525,9 +1531,12 @@ const d=new Date(dateStr+'T12:00:00');d.setDate(d.getDate()+n);
 return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
 }
 function renderPeriodRef(){
-const jan=$('p-janelas');if(!jan)return;
-if(PERIOD.custom){jan.textContent='Datas livres: tudo é filtrado pela data da transação. Use os botões de ciclo pra voltar ao modo por fatura.';return;}
-jan.innerHTML=CARD_CYCLES.map(c=>{const j=janelaCartaoMes(PERIOD.mes,c.start);return `Compras ${c.key}: ${ddmm(j.from)}→${ddmm(j.to)}`;}).join(' · ')+` · Pix, boleto e receitas: ${MESES_PT[Number(PERIOD.from.slice(5,7))-1].toLowerCase()} (mês do pagamento)`;
+const sel=$('p-ref'),jan=$('p-janelas');if(!sel||!jan)return;
+if(PERIOD.custom){sel.innerHTML='<option>—</option>';sel.disabled=true;jan.textContent='Datas livres: tudo é filtrado pela data da transação. Use os botões de ciclo pra voltar ao modo por fatura.';return;}
+sel.disabled=false;
+sel.innerHTML=CARD_CYCLES.map(c=>`<option value="${c.key}"${c.key===PERIOD.ref?' selected':''}>${c.nome} · fecha dia ${String(c.start).padStart(2,'0')}</option>`).join('');
+sel.onchange=()=>trocarRefCiclo(sel.value);
+jan.innerHTML=CARD_CYCLES.map(c=>{const j=janelaCartaoMes(PERIOD.mes,c.start);return `Compras ${c.key}: ${ddmm(j.from)}→${ddmm(j.to)}`;}).join(' · ')+` · Pix, débito e receitas: ${ddmm(PERIOD.from)}→${ddmm(PERIOD.to)}`;
 }
 async function trocarRefCiclo(key){
 const novo=cartaoPorKey(key);
