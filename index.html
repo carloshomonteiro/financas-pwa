@@ -107,6 +107,12 @@ input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(13
 .bubble{border-radius:14px;}
 .b-user{background:rgba(139,135,247,.20);border:1px solid rgba(139,135,247,.25);}
 table.tx-table .split-badge{border-radius:99px;background:rgba(148,163,199,.14);}
+table.tx-table .link-badge{display:inline-block;border-radius:10px;font-size:10px;padding:2px 7px;margin-top:2px;background:rgba(61,214,140,.12);border:1px solid rgba(61,214,140,.35);color:var(--green);cursor:pointer;font-family:inherit;text-align:left;}
+table.tx-table input[type=checkbox]{width:16px;height:16px;margin:0;padding:0;cursor:pointer;}
+table.tx-table tr.sel td{background:rgba(231,188,85,.09);}
+#lote-bar{position:fixed;left:0;right:0;bottom:calc(58px + env(safe-area-inset-bottom));z-index:11;display:flex;justify-content:center;padding:0 10px;pointer-events:none;}
+#lote-bar>div{pointer-events:auto;background:var(--sheet2);border:1px solid var(--gold);border-radius:14px;box-shadow:0 8px 26px rgba(0,0,0,.5);padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:920px;}
+#lote-bar select{width:auto;margin:0;padding:6px 8px;font-size:12px;max-width:170px;}
 /* Card de destaque (patrimônio) — o "roxo" da referência */
 .accent-card{background:linear-gradient(135deg,#8B87F7,#6C63E8) !important;border:none !important;box-shadow:0 10px 26px rgba(108,99,232,.35) !important;}
 .accent-card .label{color:rgba(255,255,255,.75) !important;}
@@ -323,7 +329,7 @@ table.tx-table .split-badge{border-radius:99px;background:rgba(148,163,199,.14);
 </div>
 <div class="card">
 <div class="label">Transações pendentes de validação</div>
-<div class="msg">Toda transação vinda do Open Finance cai aqui primeiro. Revise, edite e clique em Validar para que ela entre nos totais do Painel. Use "Interna" para transferências entre suas próprias contas ou reembolsos de divisão que não devem contar como receita/despesa.</div>
+<div class="msg">Toda transação vinda do Open Finance cai aqui primeiro. Revise, edite e clique em Validar para que ela entre nos totais do Painel. Use "Interna" para transferências entre suas próprias contas ou reembolsos de divisão que não devem contar como receita/despesa. Marque várias na primeira coluna para vincular, editar ou validar em lote.</div>
 <div class="tx-scroll" id="validation-table"></div>
 </div>
 </div>
@@ -368,8 +374,8 @@ table.tx-table .split-badge{border-radius:99px;background:rgba(148,163,199,.14);
 </div>
 <div id="modal-linksplit" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:20;display:flex;align-items:center;justify-content:center;padding:14px">
 <div class="card" style="width:100%;max-width:460px;max-height:88vh;overflow-y:auto">
-<div class="row"><div class="label">Vincular a uma divisão</div><button class="btn-sm" id="btn-close-linksplit">✕ Fechar</button></div>
-<div class="msg">Marque de qual divisão este recebimento é o pagamento. Ao vincular, a transação vira "Interna" automaticamente (não conta como receita — a despesa original já foi abatida pela divisão). Se a transação original ainda não chegou, valide como Interna e vincule depois por aqui mesmo.</div>
+<div class="row"><div class="label" id="linksplit-titulo">Vincular a uma divisão</div><button class="btn-sm" id="btn-close-linksplit">✕ Fechar</button></div>
+<div class="msg">Marque de qual divisão este recebimento é o pagamento. Se ele cobrir só uma parte, a divisão continua na lista com o que falta receber. Ao vincular, a transação vira "Interna" automaticamente (não conta como receita — a despesa original já foi abatida pela divisão). Se a transação original ainda não chegou, valide como Interna e vincule depois por aqui mesmo.</div>
 <div id="linksplit-atual"></div>
 <div id="linksplit-list" style="margin-top:8px"></div>
 </div>
@@ -431,6 +437,7 @@ table.tx-table .split-badge{border-radius:99px;background:rgba(148,163,199,.14);
 <div id="txd-body"></div>
 </div>
 </div>
+<div id="lote-bar" class="hidden"></div>
 <div id="modal-split" class="hidden" style="position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:20;display:flex;align-items:center;justify-content:center">
 <div class="card" style="width:90%;max-width:400px">
 <div class="label">Dividir transação</div>
@@ -523,9 +530,10 @@ setTimeout(()=>{try{el.select();}catch(_){}} ,0);
 },true);
 const fmt=n=>'R$ '+Number(n).toLocaleString('pt-BR',{minimumFractionDigits:2});
 const hoje=()=>new Date().toISOString().slice(0,10);
-let TX=[],GOALS={},FC=[],INC=[],PEOPLE=[],SPLITS={},AUDIT=[],PENDING=[],INVESTMENTS=[],BILLS=[],SNAPSHOTS=[],ACERTO_EMAILS=[],FIXED_CHECKS=[],INVEST_INCOMES=[],INVEST_PLAN=null,SUG_REJECTS=[],CDI_PROMISE=null,SHOW_INACTIVE_INV=false,form={type:'expense',category:'Outros',nature:'variavel'};
+let TX=[],GOALS={},FC=[],INC=[],PEOPLE=[],SPLITS={},AUDIT=[],PENDING=[],INVESTMENTS=[],BILLS=[],SNAPSHOTS=[],ACERTO_EMAILS=[],FIXED_CHECKS=[],INVEST_INCOMES=[],INVEST_PLAN=null,SUG_REJECTS=[],LINKS={},CDI_PROMISE=null,SHOW_INACTIVE_INV=false,form={type:'expense',category:'Outros',nature:'variavel'};
 function freshFilters(){return{desc:'',date:{from:'',to:''},value:{min:'',max:''},saldo:{min:'',max:''},type:new Set(),nature:new Set(),category:new Set(),payment_method:new Set(),split:'',internal:'',account:''};}
 let FILTERS=freshFilters();
+const SEL={tx:new Set(),val:new Set()}; // seleção em lote: Painel e Validação
 let SORT={key:'date',dir:'desc'};
 let FC_MONTH=null;
 const MESES_PT=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
@@ -763,7 +771,7 @@ setTimeout(()=>ss.classList.add('hidden'),15000);
 }
 $('btn-sync').onclick=doSync;
 async function load(){
-const[t,g,f,ic,p,sp,c,au,inv,bl,snp,ace,fck,pin,ipl,fsr,prf]=await Promise.all([
+const[t,g,f,ic,p,sp,c,au,inv,bl,snp,ace,fck,pin,ipl,fsr,prf,spp]=await Promise.all([
 sb.from('transactions').select('*').order('date',{ascending:false}).order('created_at',{ascending:false}).limit(3000),
 sb.from('goals').select('*'),
 sb.from('forecasts').select('*'),
@@ -781,6 +789,7 @@ sb.from('investment_incomes').select('*').order('date',{ascending:false}),
 sb.from('invest_plan').select('*').limit(1),
 sb.from('fixed_suggestion_rejects').select('*'),
 sb.from('period_refs').select('*'),
+sb.from('split_payments').select('*'),
 ]);
 TX=t.data||[];GOALS={};(g.data||[]).forEach(x=>GOALS[x.category]=Number(x.amount));
 FC=f.data||[];INC=ic.data||[];PEOPLE=p.data||[];
@@ -800,6 +809,7 @@ await checarRefCicloNovo();
 PENDING=TX.filter(t=>!t.deleted&&t.validated===false);
 const vc=$('val-count');if(PENDING.length&&MY_ROLE==='owner'){vc.textContent=PENDING.length;vc.classList.remove('hidden');}else{vc.classList.add('hidden');}
 SPLITS={};(sp.data||[]).forEach(s=>{if(!SPLITS[s.transaction_id])SPLITS[s.transaction_id]=[];SPLITS[s.transaction_id].push(s);});
+montarVinculos(spp.data||[]);
 renderCatChips();
 render();
 loadChatHistory();
@@ -826,9 +836,10 @@ if(FILTERS.split&&FILTERS.split!=='none'){
 const pessoa=PEOPLE.find(p=>p.id===FILTERS.split);
 const spts=applyFilters(mtx).flatMap(t=>(SPLITS[t.id]||[]).filter(s=>s.person_id===FILTERS.split));
 const tot=spts.reduce((s,x)=>s+Number(x.amount),0);
-const abertas=spts.filter(s=>!s.paid_tx_id);
-const pagas=spts.filter(s=>s.paid_tx_id);
-ss.innerHTML=`Divisões de <b>${pessoa?.name||'?'}</b> no período filtrado: ${spts.length} · total <span class="mono gold">${fmt(tot)}</span> · em aberto <span class="mono red">${fmt(abertas.reduce((s,x)=>s+Number(x.amount),0))}</span> (${abertas.length}) · pagas <span class="mono green">${fmt(pagas.reduce((s,x)=>s+Number(x.amount),0))}</span> (${pagas.length})`;
+const abertas=spts.filter(s=>!recebida(s));
+const pagas=spts.filter(s=>recebida(s));
+const emAberto=abertas.reduce((s,x)=>s+abertoDe(x),0);
+ss.innerHTML=`Divisões de <b>${pessoa?.name||'?'}</b> no período filtrado: ${spts.length} · total <span class="mono gold">${fmt(tot)}</span> · em aberto <span class="mono red">${fmt(emAberto)}</span> (${abertas.length}) · recebido <span class="mono green">${fmt(tot-emAberto)}</span> (${pagas.length})`;
 }else ss.innerHTML='';
 }
 const realTx=mtx.filter(t=>t.category!=='Investimento'&&(!t.internal||ehAcerto(t)));
@@ -842,6 +853,7 @@ const entries=Object.entries(porCat).sort((a,b)=>b[1]-a[1]);const max=entries.le
 $('cats').innerHTML=entries.length?entries.map(([c,v])=>`<div style="margin-top:10px"><div class="row" style="font-size:13px"><span>${c}</span><span class="mono dim">${fmt(v)}</span></div><div class="bar-track"><div class="bar-fill" style="width:${(v/max*100).toFixed(1)}%"></div></div></div>`).join(''):'<div class="msg">Sem despesas no período.</div>';
 $('btn-clear-filters').classList.toggle('hidden',!hasActiveFilters());
 const allSorted=applySort(applyFilters(mtx));
+podarSel('tx',allSorted);
 $('tx-table').innerHTML=allSorted.length?buildTxTable(allSorted,mtx):'<div class="msg">Nenhuma transação no período.</div>';
 renderForecasts();
 renderHistorico();
@@ -853,6 +865,7 @@ populateFaturaCardSelect();
 populateAcertoPessoa();
 renderAcertoEmails();
 renderInvestments();
+renderLoteBar();
 }
 function renderInvEvolucao(){
 const el=$('inv-evolucao');if(!el)return;
@@ -1510,6 +1523,45 @@ load();
 // uso de uma transação em contas fixas de qualquer mês (uma transação não pode pagar a mesma coisa duas vezes)
 function usoFixas(txId){return FIXED_CHECKS.filter(k=>k.tx_id===txId&&k.status==='pago').reduce((s,k)=>s+Number(k.valor||0),0);}
 function vinculosFixas(txId){return FIXED_CHECKS.filter(k=>k.tx_id===txId&&k.status==='pago');}
+// ===== recebimentos das divisões =====
+// paid_tx_id = um recebimento só quitou a divisão. split_payments (s.pays) = um ou mais recebimentos parciais.
+const c2=n=>Math.round(Number(n)*100)/100;
+const escH=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const TOL_DIV=0.05; // sobra de arredondamento que não deixa a divisão em aberto
+// o que ainda falta receber da divisão (negativa = acerto: vale o próprio valor até ser vinculada)
+function abertoDe(s){
+if(s.paid_tx_id)return 0;
+if(!s.pays||!s.pays.length)return Number(s.amount);
+const f=c2(Number(s.amount)-s.pays.reduce((a,p)=>a+Number(p.amount),0));
+return f<=TOL_DIV+0.001?0:f;
+}
+function recebida(s){return !!s.paid_tx_id||!!(s.pays&&s.pays.length&&abertoDe(s)===0);}
+// LINKS: recebimento -> divisões que ele pagou
+function montarVinculos(pays){
+const porSplit={};pays.forEach(p=>{(porSplit[p.split_id]=porSplit[p.split_id]||[]).push(p);});
+const txPorId=new Map(TX.map(t=>[t.id,t]));
+LINKS={};
+Object.values(SPLITS).flat().forEach(s=>{
+s.pays=porSplit[s.id]||[];
+const parent=txPorId.get(s.transaction_id);
+const add=(rid,amount)=>{(LINKS[rid]=LINKS[rid]||[]).push({split:s,parent,amount:Number(amount)});};
+if(s.paid_tx_id)add(s.paid_tx_id,s.amount);
+s.pays.forEach(p=>add(p.receipt_tx_id,p.amount));
+});
+}
+// quanto do recebimento ainda não foi usado em divisões
+function sobraDe(tx){return Math.max(0,c2(Number(tx.value)-(LINKS[tx.id]||[]).reduce((a,l)=>a+l.amount,0)));}
+function splitBadgesHtml(t){
+return (SPLITS[t.id]||[]).map(s=>`<span class="split-badge">${escH(s.people?.name||'?')}: ${fmt(s.amount)}${recebida(s)?' ✓':((s.pays||[]).length?` · <span class="gold">falta ${fmt(abertoDe(s))}</span>`:'')}</span>`).join(' ');
+}
+function linkBadgeHtml(t){
+const ls=LINKS[t.id];if(!ls||!ls.length)return'';
+const pessoas=[...new Set(ls.map(l=>l.split.people?.name||'?'))].join(', ');
+const nome=ls[0].parent?.desc||'transação';
+const txt=ls.length===1?(nome.length>38?nome.slice(0,37)+'…':nome):ls.length+' divisões';
+const dica=ls.slice(0,15).map(l=>`${l.parent?.desc||'transação'} (${l.split.people?.name||'?'}): ${fmt(l.amount)}`).join('\n')+(ls.length>15?`\n… e mais ${ls.length-15}`:'');
+return `<button type="button" class="link-badge" title="${escH('Recebimento vinculado a:\n'+dica)}" onclick="openLinkSplit('${t.id}')">🔗 ${escH(txt)} · ${escH(pessoas)}</button>`;
+}
 function saldoOf(t){const sp=SPLITS[t.id]||[];if(ehAcerto(t))return sp.reduce((s,x)=>s-Math.min(0,Number(x.amount)),0);const splitTotal=sp.reduce((s,x)=>s+Number(x.amount),0);return Number(t.value)-splitTotal;}
 // gasto de um ciclo: cada transação no ciclo do seu cartão; dLimit = só os primeiros N dias de cada janela (comparar "mesmo ponto")
 function gastoMes(mes,nature,dLimit){
@@ -1571,10 +1623,10 @@ function renderAlertDivisoes(){
 const el=$('alert-divisoes');if(!el)return;
 const atual=cicloAtual();
 // divisões em aberto de ciclos JÁ ENCERRADOS (anteriores ao ciclo atual real) = dinheiro a receber ou vínculo esquecido
-const pend=Object.entries(SPLITS).flatMap(([tid,arr])=>arr.map(s=>({...s,parent:TX.find(t=>t.id===tid)}))).filter(s=>s.parent&&!s.parent.deleted&&!s.paid_tx_id&&s.parent.date&&mesDaTx(s.parent)<atual.mes);
+const pend=Object.entries(SPLITS).flatMap(([tid,arr])=>arr.map(s=>({...s,parent:TX.find(t=>t.id===tid)}))).filter(s=>s.parent&&!s.parent.deleted&&!recebida(s)&&s.parent.date&&mesDaTx(s.parent)<atual.mes);
 if(!pend.length){el.innerHTML='';return;}
 const porPessoa={};
-pend.forEach(s=>{const k=s.people?.name||'?';if(!porPessoa[k])porPessoa[k]={n:0,total:0,antiga:'9999-12-31'};porPessoa[k].n++;porPessoa[k].total+=Number(s.amount);if((s.parent.date||'')<porPessoa[k].antiga)porPessoa[k].antiga=s.parent.date||'';});
+pend.forEach(s=>{const k=s.people?.name||'?';if(!porPessoa[k])porPessoa[k]={n:0,total:0,antiga:'9999-12-31'};porPessoa[k].n++;porPessoa[k].total+=abertoDe(s);if((s.parent.date||'')<porPessoa[k].antiga)porPessoa[k].antiga=s.parent.date||'';});
 el.innerHTML=`<div class="card" style="border:1px solid var(--gold)">
 <div class="label" style="color:var(--gold)">⚠ Divisões a receber (ciclos encerrados)</div>
 <div class="msg" style="margin-top:0">Divisões de ciclos já fechados ainda sem recebimento vinculado — ou falta receber, ou falta vincular o Pix (÷↩ na transação do recebimento).</div>
@@ -1658,21 +1710,21 @@ const arrow=SORT.key===key?(SORT.dir==='asc'?' ▲':' ▼'):'';
 return `<th class="th-filter-cell" data-col="${key}"${active?' style="color:var(--gold)"':''}>${label}${arrow} ⌄</th>`;
 }
 function buildTxTable(rows,allRows){
-let h='<table class="tx-table"><tr>'+thCell('date','Data')+thCell('desc','Descrição')+thCell('value','Valor')+thCell('saldo','Saldo')+thCell('type','Tipo')+thCell('nature','Nat.')+thCell('category','Categoria')+thCell('payment_method','Forma')+'<th></th></tr>';
+let h='<table class="tx-table"><tr>'+thSel('tx',rows)+thCell('date','Data')+thCell('desc','Descrição')+thCell('value','Valor')+thCell('saldo','Saldo')+thCell('type','Tipo')+thCell('nature','Nat.')+thCell('category','Categoria')+thCell('payment_method','Forma')+'<th></th></tr>';
 let sumValor=0,sumSaldo=0,sumSplitDiscount=0;
 rows.forEach(t=>{
-const sp=SPLITS[t.id]||[];
-const splitBadges=sp.map(s=>`<span class="split-badge">${s.people?.name||'?'}: ${fmt(s.amount)}${s.paid_tx_id?' ✓':''}</span>`).join(' ');
+const splitBadges=[splitBadgesHtml(t),linkBadgeHtml(t)].filter(Boolean).join(' ');
 const descVal=(t.desc||'').replace(/"/g,'&quot;');
 const sign=t.type==='income'?1:-1;
 const sal=saldoOf(t);
 sumValor+=sign*Number(t.value);
 sumSaldo+=sign*sal;
 sumSplitDiscount+=(Number(t.value)-sal);
-h+=`<tr style="cursor:pointer" title="Toque pra ver os detalhes" onclick="txRowClick(event,'${t.id}')">
+h+=`<tr${SEL.tx.has(t.id)?' class="sel"':''} style="cursor:pointer" title="Toque pra ver os detalhes" onclick="txRowClick(event,'${t.id}')">
+<td><input type="checkbox" class="sel-chk" data-sel="tx" data-id="${t.id}" aria-label="Selecionar" ${SEL.tx.has(t.id)?'checked':''}></td>
 <td class="mono dim" style="cursor:pointer;text-decoration:underline dotted" title="Corrigir data (ex: compra que caiu na fatura seguinte)" onclick="editTxDate('${t.id}')">${(t.date||'').split('-').reverse().join('/')}</td>
 <td><input class="row-edit-text desc-input" data-id="${t.id}" data-f="desc" value="${descVal}">${splitBadges?'<br>'+splitBadges:''}</td>
-<td class="mono ${t.internal?'':(t.type==='income'?'green':'red')}" ${!t.pluggy_id?` style="cursor:pointer;text-decoration:underline dotted${t.internal?';color:#e8e8e8':''}" title="Lançamento manual: toque pra corrigir o valor" onclick="editTxValue('${t.id}')"`:(t.internal?'style="color:#e8e8e8"':'')}>${fmt(t.value)}${t.internal?'<br><span class="dim" style="font-size:9px">'+(ehAcerto(t)?'acerto · interna':'interna')+'</span>':''}</td>
+<td class="mono ${t.internal?'':(t.type==='income'?'green':'red')}" ${!t.pluggy_id?` style="cursor:pointer;text-decoration:underline dotted${t.internal?';color:#e8e8e8':''}" title="Lançamento manual: toque pra corrigir o valor" onclick="editTxValue('${t.id}')"`:(t.internal?'style="color:#e8e8e8"':'')}>${fmt(t.value)}${t.internal?'<br><span class="dim" style="font-size:9px">'+(ehAcerto(t)?'acerto · interna':(LINKS[t.id]?'interna · vinculada':'interna'))+'</span>':''}</td>
 <td class="mono dim">${fmt(sal)}</td>
 <td><select data-id="${t.id}" data-f="type" class="row-edit"><option value="expense" ${t.type==='expense'?'selected':''}>Desp.</option><option value="income" ${t.type==='income'?'selected':''}>Rec.</option></select></td>
 <td><select data-id="${t.id}" data-f="nature" class="row-edit"><option value="fixa" ${t.nature==='fixa'?'selected':''}>Fixa</option><option value="variavel" ${t.nature!=='fixa'?'selected':''}>Var.</option></select></td>
@@ -1683,7 +1735,7 @@ h+=`<tr style="cursor:pointer" title="Toque pra ver os detalhes" onclick="txRowC
 });
 const filtrado=allRows&&allRows.length>rows.length;
 h+=`<tr style="border-top:2px solid var(--gold)">
-<td></td>
+<td></td><td></td>
 <td><b style="font-size:11px">Subtotal (${rows.length}${filtrado?' de '+allRows.length:''})</b><br><span class="dim" style="font-size:10px">Descontado em divisões: ${fmt(sumSplitDiscount)}</span>${filtrado?'<br><span style="font-size:10px;color:var(--gold)">⚠ filtros ativos — '+(allRows.length-rows.length)+' transação(ões) fora da soma</span>':''}</td>
 <td class="mono ${sumValor>=0?'green':'red'}"><b>${fmt(sumValor)}</b></td>
 <td class="mono ${sumSaldo>=0?'green':'red'}"><b>${fmt(sumSaldo)}</b></td>
@@ -1693,7 +1745,7 @@ if(filtrado){
 let tv=0,ts=0;
 allRows.forEach(t=>{const sign=t.type==='income'?1:-1;tv+=sign*Number(t.value);ts+=sign*saldoOf(t);});
 h+=`<tr>
-<td></td>
+<td></td><td></td>
 <td><span class="dim" style="font-size:10px">Período completo (${allRows.length}, sem filtros)</span></td>
 <td class="mono dim" style="font-size:11px">${fmt(tv)}</td>
 <td class="mono dim" style="font-size:11px">${fmt(ts)}</td>
@@ -1703,12 +1755,12 @@ h+=`<tr>
 return h+'</table>';
 }
 function buildValidationTable(rows){
-let h='<table class="tx-table"><tr><th>Data</th><th>Descrição</th><th>Valor</th><th>Saldo</th><th>Tipo</th><th>Nat.</th><th>Categoria</th><th>Forma</th><th>Interna</th><th>Sigiloso</th><th></th></tr>';
+let h='<table class="tx-table"><tr>'+thSel('val',rows)+'<th>Data</th><th>Descrição</th><th>Valor</th><th>Saldo</th><th>Tipo</th><th>Nat.</th><th>Categoria</th><th>Forma</th><th>Interna</th><th>Sigiloso</th><th></th></tr>';
 rows.forEach(t=>{
-const sp=SPLITS[t.id]||[];
-const splitBadges=sp.map(s=>`<span class="split-badge">${s.people?.name||'?'}: ${fmt(s.amount)}${s.paid_tx_id?' ✓':''}</span>`).join(' ');
+const splitBadges=[splitBadgesHtml(t),linkBadgeHtml(t)].filter(Boolean).join(' ');
 const descVal=(t.desc||'').replace(/"/g,'&quot;');
-h+=`<tr style="cursor:pointer" title="Toque pra ver os detalhes" onclick="txRowClick(event,'${t.id}')">
+h+=`<tr${SEL.val.has(t.id)?' class="sel"':''} style="cursor:pointer" title="Toque pra ver os detalhes" onclick="txRowClick(event,'${t.id}')">
+<td><input type="checkbox" class="sel-chk" data-sel="val" data-id="${t.id}" aria-label="Selecionar" ${SEL.val.has(t.id)?'checked':''}></td>
 <td class="mono dim" style="cursor:pointer;text-decoration:underline dotted" title="Corrigir data (ex: compra que caiu na fatura seguinte)" onclick="editTxDate('${t.id}')">${(t.date||'').split('-').reverse().join('/')}</td>
 <td><input class="row-edit-text desc-input" data-id="${t.id}" data-f="desc" value="${descVal}">${splitBadges?'<br>'+splitBadges:''}</td>
 <td class="mono ${t.type==='income'?'green':'red'}" ${!t.pluggy_id?` style="cursor:pointer;text-decoration:underline dotted" title="Lançamento manual: toque pra corrigir o valor" onclick="editTxValue('${t.id}')"`:''}>${fmt(t.value)}</td>
@@ -1794,7 +1846,7 @@ const itens=(out.itens||[]).filter(i=>i.descricao&&i.valor>0);
 if(!itens.length)throw new Error('Nenhum item encontrado no conteúdo.');
 const pessoaId=$('acerto-pessoa').value;
 const pessoa=PEOPLE.find(p=>p.id===pessoaId);
-const mySplits=Object.entries(SPLITS).flatMap(([tid,arr])=>arr.map(s=>({...s,parent:TX.find(t=>t.id===tid)}))).filter(s=>s.parent&&!s.parent.deleted&&!s.paid_tx_id&&s.person_id===pessoaId);
+const mySplits=Object.entries(SPLITS).flatMap(([tid,arr])=>arr.filter(s=>!recebida(s)).map(s=>({...s,amount:abertoDe(s),parent:TX.find(t=>t.id===tid)}))).filter(s=>s.parent&&!s.parent.deleted&&s.person_id===pessoaId);
 const usados=new Set();
 const casados=[],soDela=[],euDevo=[];
 itens.forEach(it=>{
@@ -2069,6 +2121,7 @@ return `<tr>
 }
 function renderValidation(){
 const rows=PENDING.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+podarSel('val',rows);
 $('validation-table').innerHTML=rows.length?buildValidationTable(rows):'<div class="msg">Nenhuma transação pendente de validação. 🎉</div>';
 }
 window.validateTx=async(id)=>{
@@ -2167,6 +2220,11 @@ const sp=SPLITS[t.id]||[];
 const fixas=FIXED_CHECKS.filter(k=>k.tx_id===t.id&&k.status==='pago');
 const contas=[...new Set(TX.flatMap(x=>[x.account_name,x.conta_origem,x.conta_destino]).filter(Boolean))].sort();
 const linha=(k,v)=>`<div class="row" style="font-size:12px;margin-top:6px;gap:10px;align-items:flex-start"><span class="dim" style="flex:none">${k}</span><span style="text-align:right;min-width:0;overflow-wrap:anywhere">${v}</span></div>`;
+const recebDe=s=>{
+const rs=s.paid_tx_id?[{id:s.paid_tx_id,v:s.amount}]:(s.pays||[]).map(p=>({id:p.receipt_tx_id,v:p.amount}));
+if(!rs.length)return'';
+return rs.map(r=>{const x=TX.find(y=>y.id===r.id);return `<div class="row dim" style="font-size:11px;margin-top:3px;padding-left:10px"><span style="min-width:0;overflow-wrap:anywhere">🔗 ${esc(x?.desc||'recebimento')}${x?.date?' · '+x.date.split('-').reverse().join('/'):''}</span><span class="mono" style="white-space:nowrap">${fmt(r.v)} <button class="btn-sm" style="padding:2px 7px;font-size:10px;color:var(--red)" title="Desvincular este recebimento" onclick="unlinkSplit('${s.id}','${r.id}')">✕</button></span></div>`;}).join('');
+};
 $('txd-body').innerHTML=`
 <div style="font-size:15px;font-weight:700;margin-top:4px">${esc(t.desc)}</div>
 <div class="mono ${t.type==='income'?'green':'red'}" style="font-size:22px;font-weight:800;margin-top:2px">${t.type==='income'?'+':'−'} ${fmt(t.value)}</div>
@@ -2188,7 +2246,8 @@ ${linha('Origem do registro',esc(SRC_TXT[t.source]||t.source||'—'))}
 <input id="txd-destino" list="txd-contas" value="${esc(contaDestino(t))}" placeholder="—" style="margin-top:4px">
 <button class="btn-outline" style="margin-top:8px" onclick="saveTxContas('${t.id}')">Salvar contas</button>
 </div>
-${sp.length?`<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px"><div class="label" style="margin:0">Divisões</div>${sp.map(s=>linha(esc(s.people?.name||'?')+(s.formula?' <span class="dim mono" style="font-size:10px">ƒ '+esc(s.formula)+'</span>':''),'<span class="mono">'+fmt(s.amount)+'</span> '+(s.paid_tx_id?'<span class="green">✓ recebida</span>':'<span class="dim">em aberto</span>'))).join('')}</div>`:''}
+${sp.length?`<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px"><div class="label" style="margin:0">Divisões</div>${sp.map(s=>linha(esc(s.people?.name||'?')+(s.formula?' <span class="dim mono" style="font-size:10px">ƒ '+esc(s.formula)+'</span>':''),'<span class="mono">'+fmt(s.amount)+'</span> '+(recebida(s)?'<span class="green">✓ recebida</span>':((s.pays||[]).length?'<span class="gold">falta '+fmt(abertoDe(s))+'</span>':'<span class="dim">em aberto</span>')))+recebDe(s)).join('')}</div>`:''}
+${(LINKS[t.id]||[]).length?`<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px"><div class="label" style="margin:0">🔗 Recebimento vinculado a</div>${LINKS[t.id].map(l=>linha(esc(l.parent?.desc||'transação')+' <span class="dim">· '+esc(l.split.people?.name||'?')+' · '+esc((l.parent?.date||'').split('-').reverse().join('/'))+'</span>','<span class="mono">'+fmt(l.amount)+'</span>')).join('')}</div>`:''}
 ${fixas.length?`<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px"><div class="label" style="margin:0">Conta fixa vinculada</div>${fixas.map(k=>linha(esc(k.forecast_desc),'<span class="mono">'+fmt(k.valor)+'</span> · '+esc(MESES_PT[Number(k.cycle_from.slice(5,7))-1]||'')+'/'+k.cycle_from.slice(0,4))).join('')}</div>`:''}
 <div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px"><div class="label" style="margin:0">Histórico de edições</div><div id="txd-hist" class="dim" style="font-size:11px;margin-top:6px">Carregando…</div></div>`;
 $('modal-txdetail').classList.remove('hidden');
@@ -2261,6 +2320,93 @@ await logAndUpdate(id,f,v);
 render();
 }
 });
+// ===== edição em lote =====
+let SEL_ULTIMO=null; // última caixa marcada, para o Shift+clique
+function abaSel(){const t=document.querySelector('.tab.on')?.dataset.tab;return t==='painel'?'tx':t==='validacao'?'val':null;}
+function selTxs(k){return[...SEL[k]].map(id=>TX.find(t=>t.id===id)).filter(Boolean);}
+// só continua selecionado o que está visível: o lote nunca atinge uma linha escondida por filtro ou período
+function podarSel(k,rows){const v=new Set(rows.map(t=>t.id));SEL[k].forEach(id=>{if(!v.has(id))SEL[k].delete(id);});}
+function thSel(k,rows){return `<th style="width:22px"><input type="checkbox" class="sel-all" data-sel="${k}" aria-label="Selecionar todas as visíveis" title="Selecionar todas as visíveis" ${rows.length&&rows.every(t=>SEL[k].has(t.id))?'checked':''}></th>`;}
+const LOTE_CAMPOS={
+category:{nome:'Categoria',ops:()=>CATS.map(c=>[c,c])},
+nature:{nome:'Natureza',ops:()=>[['variavel','Variável'],['fixa','Fixa']]},
+payment_method:{nome:'Forma',ops:()=>PAY_METHODS.filter(p=>p!=='Acerto').map(p=>[p,p])},
+internal:{nome:'Interna',ops:()=>[['true','Sim'],['false','Não']]},
+};
+let LOTE_CAMPO='category';
+function renderLoteBar(){
+const el=$('lote-bar'),k=abaSel();
+const txs=k?selTxs(k):[];
+if(!txs.length){el.classList.add('hidden');el.innerHTML='';document.body.style.paddingBottom='';return;}
+const soma=c2(txs.reduce((a,t)=>a+(t.type==='income'?1:-1)*Number(t.value),0));
+const nRec=txs.filter(t=>t.type==='income').length;
+el.innerHTML=`<div>
+<span style="font-size:12px"><b>${txs.length}</b> selecionada${txs.length>1?'s':''} · <span class="mono ${soma>=0?'green':'red'}">${fmt(soma)}</span></span>
+${nRec?`<button class="btn-sm" style="color:var(--green);border-color:var(--green)" onclick="loteVincular()">🔗 Vincular a divisão</button>`:''}
+<span style="display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap"><select id="lote-campo" aria-label="Campo">${Object.entries(LOTE_CAMPOS).map(([f,c])=>`<option value="${f}"${f===LOTE_CAMPO?' selected':''}>${c.nome}</option>`).join('')}</select><select id="lote-valor" aria-label="Novo valor">${LOTE_CAMPOS[LOTE_CAMPO].ops().map(([v,l])=>`<option value="${escH(v)}">${escH(l)}</option>`).join('')}</select><button class="btn-sm" onclick="loteAplicar()">Aplicar</button></span>
+${k==='val'?'<button class="btn-sm" style="color:var(--green);border-color:var(--green)" onclick="loteValidar()">✓ Validar</button>':''}
+<button class="btn-sm" onclick="loteLimpar()">Limpar</button>
+</div>`;
+el.classList.remove('hidden');
+document.body.style.paddingBottom='140px'; // a barra não pode cobrir as últimas linhas
+$('lote-campo').onchange=e=>{LOTE_CAMPO=e.target.value;renderLoteBar();};
+}
+document.addEventListener('click',e=>{
+const c=e.target;if(!c.classList)return;
+if(c.classList.contains('sel-all')){
+const k=c.dataset.sel;
+document.querySelectorAll(`.sel-chk[data-sel="${k}"]`).forEach(x=>marcarSel(x,c.checked));
+SEL_ULTIMO=null;renderLoteBar();
+}else if(c.classList.contains('sel-chk')){
+const k=c.dataset.sel,todas=[...document.querySelectorAll(`.sel-chk[data-sel="${k}"]`)];
+const de=todas.findIndex(x=>SEL_ULTIMO&&x.dataset.id===SEL_ULTIMO),ate=todas.indexOf(c);
+if(e.shiftKey&&de>=0)todas.slice(Math.min(de,ate),Math.max(de,ate)+1).forEach(x=>marcarSel(x,c.checked));
+else marcarSel(c,c.checked);
+SEL_ULTIMO=c.dataset.id;
+const all=document.querySelector(`.sel-all[data-sel="${k}"]`);if(all)all.checked=todas.every(x=>x.checked);
+renderLoteBar();
+}
+});
+function marcarSel(x,on){x.checked=on;x.closest('tr').classList.toggle('sel',on);SEL[x.dataset.sel][on?'add':'delete'](x.dataset.id);}
+window.loteLimpar=()=>{const k=abaSel();if(k)SEL[k].clear();render();};
+window.loteVincular=()=>{
+const recs=selTxs(abaSel()).filter(t=>t.type==='income');
+if(!recs.length)return;
+if(recs.length>1&&recs.every(r=>sobraDe(r)<0.01)){alert('Os recebimentos selecionados já estão totalmente vinculados.');return;}
+openLinkSplit(recs.length>1?recs.map(r=>r.id):recs[0].id);
+};
+// grava um campo em várias transações, com uma linha no Histórico para cada (dá pra reverter uma a uma)
+async function gravarLote(txs,field,val){
+const mud=txs.filter(t=>String(t[field])!==String(val));
+if(!mud.length)return 0;
+if(field==='payment_method'){for(const t of mud)await logAndUpdate(t.id,field,val);return mud.length;} // trava o campo linha a linha
+const ids=mud.map(t=>t.id);
+const{error}=await sb.from('transactions').update({[field]:val}).in('id',ids);if(error)throw error;
+const a=await sb.from('audit_log').insert(mud.map(t=>({transaction_id:t.id,action:'edit',field,old_value:String(t[field]),new_value:String(val)})));if(a.error)throw a.error;
+return mud.length;
+}
+async function rodarLote(txs,field,val){
+document.querySelectorAll('#lote-bar button').forEach(b=>b.disabled=true);
+try{await gravarLote(txs,field,val);}catch(e){alert('Erro na edição em lote: '+(e.message||e));}
+await load();
+}
+window.loteAplicar=async()=>{
+let txs=selTxs(abaSel());
+const f=LOTE_CAMPO,bruto=$('lote-valor').value,val=f==='internal'?bruto==='true':bruto;
+const rot=$('lote-valor').selectedOptions[0]?.textContent||bruto;
+let aviso='';
+if(f==='payment_method'||f==='internal'){const n=txs.filter(ehAcerto).length;if(n){txs=txs.filter(t=>!ehAcerto(t));aviso+=`\n\n${n} em modo Acerto não entram: mude essas uma a uma.`;}}
+if(f==='internal'&&!val){const n=txs.filter(t=>LINKS[t.id]).length;if(n)aviso+=`\n\n⚠ ${n} estão vinculadas a divisões e voltariam a contar como receita.`;}
+if(f==='nature'&&val==='fixa')aviso+='\n\nElas não são incluídas no plano de contas fixas. Para isso, marque como Fixa uma a uma.';
+if(!txs.length){alert('Nenhuma transação selecionada pode receber essa alteração.'+aviso);return;}
+if(!confirm(`Mudar ${LOTE_CAMPOS[f].nome} para "${rot}" em ${txs.length} transação(ões)?${aviso}`))return;
+await rodarLote(txs,f,val);
+};
+window.loteValidar=async()=>{
+const txs=selTxs('val');
+if(!txs.length||!confirm(`Validar ${txs.length} transação(ões)? Elas passam a entrar nos totais do Painel.`))return;
+await rodarLote(txs,'validated',true);
+};
 document.addEventListener('blur',async e=>{
 if(e.target.classList&&e.target.classList.contains('row-edit-text')){
 const id=e.target.dataset.id,f=e.target.dataset.f,v=e.target.value;
@@ -2338,13 +2484,21 @@ const wb=XLSX.utils.book_new();
 XLSX.utils.book_append_sheet(wb,ws,'Transações');
 XLSX.writeFile(wb,`transacoes_${PERIOD.from}_a_${PERIOD.to}${exportFiltrado?'_filtrado_'+mtx.length+'de'+mtxFull.length:''}.xlsx`);
 });
-window.openLinkSplit=(txId)=>{
-const tx=TX.find(t=>t.id===txId);if(!tx)return;
+// aceita um recebimento ou vários (lote)
+window.openLinkSplit=(txIds)=>{
+const recs=(Array.isArray(txIds)?txIds:[txIds]).map(id=>TX.find(t=>t.id===id)).filter(Boolean);
+if(!recs.length)return;
+const lote=recs.length>1,tx=recs[0],txId=tx.id;
+const disp=c2(recs.reduce((a,r)=>a+sobraDe(r),0));
+window.__LINK_RECS=recs.map(r=>r.id);
 const modal=$('modal-linksplit');
+$('linksplit-titulo').textContent=lote?`Vincular ${recs.length} recebimentos a uma divisão`:'Vincular a uma divisão';
 const allSplits=Object.entries(SPLITS).flatMap(([tid,arr])=>arr.map(s=>({...s,parent:TX.find(t=>t.id===tid)}))).filter(s=>s.parent&&!s.parent.deleted);
-const linked=allSplits.filter(s=>s.paid_tx_id===txId);
-const unpaid=allSplits.filter(s=>!s.paid_tx_id).sort((a,b)=>(b.parent.date||'').localeCompare(a.parent.date||''));
-$('linksplit-atual').innerHTML=linked.length?'<div class="label" style="margin-top:8px">Já vinculado a:</div>'+linked.map(s=>`<div class="row" style="font-size:12px;margin-top:6px"><span>${s.people?.name||'?'} — ${fmt(s.amount)} <span class="dim">(${s.parent.desc}, ${(s.parent.date||'').split('-').reverse().join('/')})</span></span><button class="btn-sm" style="color:var(--red)" onclick="unlinkSplit('${s.id}')">Desvincular</button></div>`).join('')+`<div style="margin-top:6px"><button class="btn-sm" style="color:var(--red)" onclick="unlinkAllFromTx('${txId}')">Desvincular todas (${linked.length}) deste recebimento</button></div>`:'';
+const linked=lote?[]:(LINKS[txId]||[]);
+const unpaid=allSplits.filter(s=>!recebida(s)).sort((a,b)=>(b.parent.date||'').localeCompare(a.parent.date||''));
+const jaLigados=lote?recs.filter(r=>LINKS[r.id]).length:0;
+$('linksplit-atual').innerHTML=lote?`<div class="row" style="font-size:13px;margin-top:8px"><span>Soma disponível</span><b class="mono green">${fmt(disp)}</b></div>${jaLigados?`<div class="msg gold">Já vinculados antes: ${jaLigados}. Desses só entra o que ainda não foi usado.</div>`:''}`
+:linked.length?'<div class="label" style="margin-top:8px">Já vinculado a:</div>'+linked.map(l=>`<div class="row" style="font-size:12px;margin-top:6px"><span>${escH(l.split.people?.name||'?')} — ${fmt(l.amount)}${Math.abs(l.amount-Number(l.split.amount))>0.009?` de ${fmt(l.split.amount)}`:''} <span class="dim">(${escH(l.parent?.desc||'transação')}, ${(l.parent?.date||'').split('-').reverse().join('/')})</span></span><button class="btn-sm" style="color:var(--red)" onclick="unlinkSplit('${l.split.id}','${txId}')">Desvincular</button></div>`).join('')+`<div style="margin-top:6px"><button class="btn-sm" style="color:var(--red)" onclick="unlinkAllFromTx('${txId}')">Desvincular todas (${linked.length}) deste recebimento</button></div>`:'';
 // vínculo em lote por pessoa E ciclo (11→10): o Pix do acerto quita o pacote do ciclo fechado
 function cicloDe(tx){
 if(!tx||!tx.date)return{key:'sem-data',label:'sem data'};
@@ -2357,31 +2511,60 @@ unpaid.forEach(s=>{
 const cic=cicloDe(s.parent);
 const k=(s.person_id||'?')+'|'+cic.key;
 if(!grupos[k])grupos[k]={name:s.people?.name||'?',ciclo:cic.label,cicloKey:cic.key,ids:[],itens:[],total:0};
-grupos[k].ids.push(s.id);grupos[k].itens.push({id:s.id,amount:Number(s.amount),date:s.parent.date||''});grupos[k].total+=Number(s.amount);
+grupos[k].ids.push(s.id);grupos[k].itens.push({id:s.id,amount:abertoDe(s),date:s.parent.date||''});grupos[k].total+=abertoDe(s);
 });
 const gList=Object.values(grupos).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')||b.cicloKey.localeCompare(a.cicloKey));
 window.__LINK_GROUPS=gList;
 const bulk=gList.map((g,gi)=>{
-const diff=g.total-Number(tx.value);
-const diffNote=Math.abs(diff)<0.05?'<span class="green" style="font-size:10px">soma igual ao recebido ✓</span>':`<span class="dim" style="font-size:10px">recebido ${fmt(tx.value)} · diferença ${fmt(diff)}</span>`;
+const diff=c2(g.total-disp);
+const diffNote=Math.abs(diff)<0.05?'<span class="green" style="font-size:10px">soma igual ao recebido ✓</span>':`<span class="dim" style="font-size:10px">disponível ${fmt(disp)} · diferença ${fmt(diff)}</span>`;
 // pagamento parcial: recebido cobre só parte do grupo -> vincula as mais antigas até o valor, deixa o resto em aberto pro próximo recebimento
 const parcial=diff>0.05;
-const btns=parcial?`<button class="btn-sm" style="margin-top:6px;color:var(--green);border-color:var(--green)" onclick="linkSplitAll('${txId}',${gi},true)">✓ Vincular até ${fmt(tx.value)} (parcial, mais antigas primeiro)</button> <button class="btn-sm" style="margin-top:6px" onclick="linkSplitAll('${txId}',${gi})">vincular todas mesmo assim</button>`:`<button class="btn-sm" style="margin-top:6px;color:var(--green);border-color:var(--green)" onclick="linkSplitAll('${txId}',${gi})">✓ Vincular estas ${g.ids.length}</button>`;
+const btns=parcial?`<button class="btn-sm" style="margin-top:6px;color:var(--green);border-color:var(--green)" onclick="linkSplitAll('${txId}',${gi},true)">✓ Vincular até ${fmt(disp)} (parcial, mais antigas primeiro)</button> <button class="btn-sm" style="margin-top:6px" onclick="linkSplitAll('${txId}',${gi})">vincular todas mesmo assim</button>`:`<button class="btn-sm" style="margin-top:6px;color:var(--green);border-color:var(--green)" onclick="linkSplitAll('${txId}',${gi})">✓ Vincular estas ${g.ids.length}</button>`;
 return `<div style="margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:8px">
 <div class="row" style="font-size:12px"><b>${g.name} · ciclo ${g.ciclo}</b><span class="mono">${g.ids.length} divisões · ${fmt(g.total)}</span></div>
 <div style="margin-top:2px">${diffNote}</div>
 ${btns}
 </div>`;
 }).join('');
-$('linksplit-list').innerHTML='<div class="label" style="margin-top:4px">Divisões em aberto ('+fmt(tx.value)+' recebidos):</div>'+(unpaid.length?bulk+'<div class="msg" style="margin-top:8px">Ou vincule individualmente:</div>'+unpaid.map(s=>{
-const match=Math.abs(Number(s.amount)-Number(tx.value))<0.01;
-return `<div class="row" style="font-size:12px;margin-top:6px;align-items:center">
-<span style="flex:1">${s.people?.name||'?'} — <b class="mono">${fmt(s.amount)}</b>${match?' <span class="green" style="font-size:10px">valor igual</span>':''}<br><span class="dim">${s.parent.desc} · ${(s.parent.date||'').split('-').reverse().join('/')}</span></span>
-<button class="btn-sm" onclick="linkSplit('${s.id}','${txId}')">Vincular</button>
+const usado=disp<0.01;
+const igual=s=>Math.abs(abertoDe(s)-disp)<=TOL_DIV;
+if(lote)unpaid.sort((a,b)=>igual(b)-igual(a)); // estável: mantém a data como segundo critério
+const individuais=unpaid.map(s=>{
+const falta=abertoDe(s),parcial=(s.pays||[]).length>0;
+const cobre=disp+TOL_DIV>=falta;
+return `<div class="row" style="font-size:12px;margin-top:8px;align-items:center">
+<span style="flex:1;min-width:0;overflow-wrap:anywhere">${escH(s.people?.name||'?')} — <b class="mono">${fmt(falta)}</b>${parcial?` <span class="gold" style="font-size:10px">falta, de ${fmt(s.amount)} (${s.pays.length} receb.)</span>`:''}${!usado&&igual(s)?' <span class="green" style="font-size:10px">valor igual</span>':''}<br><span class="dim">${escH(s.parent.desc)} · ${(s.parent.date||'').split('-').reverse().join('/')}</span></span>
+<span style="display:inline-flex;flex-direction:column;gap:4px;align-items:flex-end">${usado?'':`<button class="btn-sm" onclick="linkSplit('${s.id}')">${cobre?'Vincular':'Vincular parte'}</button>`}${!lote&&!cobre?`<button class="btn-sm" style="padding:3px 8px;font-size:10px" title="Considera a divisão paga mesmo com valor menor" onclick="quitarSplit('${s.id}','${txId}')">quitar assim mesmo</button>`:''}</span>
 </div>`;
-}).join(''):'<div class="msg">Nenhuma divisão em aberto. Se a transação original ainda não chegou, valide este recebimento como Interna e vincule depois.</div>');
+}).join('');
+$('linksplit-list').innerHTML='<div class="label" style="margin-top:10px">Divisões em aberto ('+fmt(disp)+' a vincular):</div>'+(usado?'<div class="msg">O valor recebido já foi todo usado nos vínculos acima.</div>':'')+(unpaid.length?(lote||usado?'':bulk+'<div class="msg" style="margin-top:8px">Ou vincule individualmente:</div>')+individuais:'<div class="msg">Nenhuma divisão em aberto. Se a transação original ainda não chegou, valide este recebimento como Interna e vincule depois.</div>');
 modal.classList.remove('hidden');
 };
+let GRAVANDO_VINCULO=false;
+// executa a gravação, marca os recebimentos como internos e recarrega; avisa se o banco recusar
+async function gravarVinculo(fn,internos){
+if(GRAVANDO_VINCULO)return;GRAVANDO_VINCULO=true;
+try{
+const r=await fn();if(r&&r.error)throw r.error;
+if(internos&&internos.length){const{error}=await sb.from('transactions').update({internal:true}).in('id',internos);if(error)throw error;}
+$('modal-linksplit').classList.add('hidden');
+}catch(e){alert('Não consegui gravar o vínculo: '+(e.message||e));}
+finally{GRAVANDO_VINCULO=false;}
+await load();
+}
+function acharSplit(id){return Object.values(SPLITS).flat().find(s=>s.id===id);}
+function pagamentoDe(s,recId,valor){ // soma ao que este recebimento já pagou da mesma divisão
+const ja=(s.pays||[]).find(p=>p.receipt_tx_id===recId);
+return{split_id:s.id,receipt_tx_id:recId,amount:c2(Number(ja?.amount||0)+valor)};
+}
+// um recebimento quita as divisões inteiras (ou o que falta delas)
+async function quitarCom(ids,txId){
+const sps=ids.map(acharSplit).filter(Boolean);
+const parciais=sps.filter(s=>(s.pays||[]).length),limpas=sps.filter(s=>!(s.pays||[]).length).map(s=>s.id);
+if(limpas.length){const r=await sb.from('transaction_splits').update({paid_tx_id:txId}).in('id',limpas);if(r.error)return r;}
+if(parciais.length)return sb.from('split_payments').upsert(parciais.map(s=>pagamentoDe(s,txId,abertoDe(s))),{onConflict:'split_id,receipt_tx_id'});
+}
 window.linkSplitAll=async(txId,gi,parcial)=>{
 const g=(window.__LINK_GROUPS||[])[gi];
 if(!g||!g.ids.length)return;
@@ -2389,7 +2572,8 @@ const tx=TX.find(t=>t.id===txId);
 let ids=g.ids,soma=g.total;
 if(parcial&&tx){
 // encontra a COMBINAÇÃO de divisões que melhor fecha com o valor recebido (subset-sum exato em centavos)
-const cap=Math.round((Number(tx.value)+0.05)*100);
+const disp=sobraDe(tx);
+const cap=Math.round((disp+0.05)*100);
 const its=g.itens.slice();
 ids=[];soma=0;
 if(its.length<=40&&cap<=2000000){
@@ -2411,33 +2595,55 @@ soma=Math.round(ids.reduce((t,id)=>t+Number(its.find(x=>x.id===id).amount)*100,0
 }else{
 // fallback pra listas enormes: mais antigas primeiro
 const orden=its.sort((a,b)=>(a.date||'').localeCompare(b.date||''));
-for(const it of orden){if(soma+it.amount<=Number(tx.value)+0.05){ids.push(it.id);soma+=it.amount;}}
+for(const it of orden){if(soma+it.amount<=disp+0.05){ids.push(it.id);soma+=it.amount;}}
 }
 if(!ids.length){alert('Nenhuma combinação de divisões cabe no valor recebido — vincule individualmente.');return;}
 }
 const resto=g.total-soma;
 if(!confirm(`Vincular ${ids.length} divisões de ${g.name} (${fmt(soma)}) a este recebimento?${resto>0.01?` Ficam em aberto ${fmt(resto)} pra vincular ao próximo recebimento.`:''} A transação vira Interna.`))return;
-await sb.from('transaction_splits').update({paid_tx_id:txId}).in('id',ids);
-await sb.from('transactions').update({internal:true}).eq('id',txId);
-$('modal-linksplit').classList.add('hidden');
-await load();
+await gravarVinculo(()=>quitarCom(ids,txId),[txId]);
 };
 window.unlinkAllFromTx=async(txId)=>{
 if(!confirm('Desvincular TODAS as divisões deste recebimento? Elas voltam pra "em aberto" (útil pra redistribuir entre dois recebimentos parciais).'))return;
-await sb.from('transaction_splits').update({paid_tx_id:null}).eq('paid_tx_id',txId);
-$('modal-linksplit').classList.add('hidden');
-await load();
+await gravarVinculo(async()=>{
+const r=await sb.from('transaction_splits').update({paid_tx_id:null}).eq('paid_tx_id',txId);if(r.error)return r;
+return sb.from('split_payments').delete().eq('receipt_tx_id',txId);
+});
 };
-window.linkSplit=async(splitId,txId)=>{
-await sb.from('transaction_splits').update({paid_tx_id:txId}).eq('id',splitId);
-await sb.from('transactions').update({internal:true}).eq('id',txId);
-$('modal-linksplit').classList.add('hidden');
-await load();
+// vincula os recebimentos abertos no modal (um ou vários) a UMA divisão; o que faltar continua em aberto
+window.linkSplit=async(splitId)=>{
+const s=acharSplit(splitId);if(!s)return;
+const recs=(window.__LINK_RECS||[]).map(id=>TX.find(t=>t.id===id)).filter(Boolean).sort((a,b)=>(a.date||'').localeCompare(b.date||''));
+const falta=abertoDe(s);
+let resto=falta;const pays=[];let sobraram=0;
+for(const r of recs){
+const d=sobraDe(r);
+if(d<0.01)continue;
+if(resto<0.01){sobraram++;continue;}
+const v=c2(Math.min(d,resto));
+pays.push(pagamentoDe(s,r.id,v));resto=c2(resto-v);
+}
+// negativa (acerto) ou um recebimento só que cobre tudo: quitação simples, como sempre foi
+if(falta<=0||(recs.length===1&&resto<=TOL_DIV&&!(s.pays||[]).length)){await gravarVinculo(()=>quitarCom([splitId],recs[0].id),[recs[0].id]);return;}
+if(!pays.length)return;
+const quitou=resto<=TOL_DIV;
+const usados=pays.map(p=>p.receipt_tx_id);
+if(recs.length>1||!quitou){
+const parent=TX.find(t=>t.id===s.transaction_id);
+if(!confirm(`Vincular ${usados.length} recebimento(s), ${fmt(falta-resto)}, à divisão de ${s.people?.name||'?'} em "${parent?.desc||''}"?\n\n${quitou?'A divisão fica quitada.':'Ficam em aberto '+fmt(resto)+', e a divisão continua na lista para os próximos recebimentos.'}${sobraram?`\n\n${sobraram} recebimento(s) não cabem nesta divisão e ficam sem vínculo.`:''}\n\nOs recebimentos viram Internos.`))return;
+}
+await gravarVinculo(()=>sb.from('split_payments').upsert(pays,{onConflict:'split_id,receipt_tx_id'}),usados);
 };
-window.unlinkSplit=async(splitId)=>{
-await sb.from('transaction_splits').update({paid_tx_id:null}).eq('id',splitId);
-$('modal-linksplit').classList.add('hidden');
-await load();
+window.quitarSplit=async(splitId,txId)=>{
+const s=acharSplit(splitId),tx=TX.find(t=>t.id===txId);if(!s||!tx)return;
+if(!confirm(`Quitar a divisão de ${fmt(abertoDe(s))} com este recebimento de ${fmt(tx.value)}?\n\nA diferença não fica em aberto.`))return;
+await gravarVinculo(()=>quitarCom([splitId],txId),[txId]);
+};
+window.unlinkSplit=async(splitId,txId)=>{
+const s=acharSplit(splitId);if(!s)return;
+if(!confirm('Desvincular este recebimento da divisão?'))return;
+$('modal-txdetail').classList.add('hidden');
+await gravarVinculo(()=>s.paid_tx_id===txId?sb.from('transaction_splits').update({paid_tx_id:null}).eq('id',splitId):sb.from('split_payments').delete().eq('split_id',splitId).eq('receipt_tx_id',txId));
 };
 $('btn-close-linksplit').onclick=()=>$('modal-linksplit').classList.add('hidden');
 function setSplitBase(){
@@ -2463,7 +2669,7 @@ renderPeopleManageList();
 $('modal-split').classList.remove('hidden');
 };
 function renderSplitRows(rows){
-$('modal-split-rows').innerHTML=rows.map((r,i)=>`<div class="split-row">
+$('modal-split-rows').innerHTML=rows.map((r,i)=>`<div class="split-row" data-sid="${r.id||''}">
 <select data-i="${i}" style="min-width:0;flex:1">${PEOPLE.map(p=>`<option value="${p.id}" ${p.id===r.person_id?'selected':''}>${p.name}</option>`).join('')}</select>
 <input type="text" inputmode="decimal" data-i="${i}" value="${Number(r.amount)<0?Math.round((Number((TX.find(x=>x.id===$('modal-split').dataset.txid)||{}).value||0)-Math.abs(Number(r.amount)))*100)/100:r.amount}" ${r.formula?`data-formula="${r.formula}" title="ƒ ${r.formula}"`:''} style="width:84px" step="0.01">
 <span style="display:inline-flex;gap:3px"><button class="btn-sm" style="padding:4px 7px;font-size:10px" title="metade" onclick="splitFrac(this,2)">÷2</button><button class="btn-sm" style="padding:4px 7px;font-size:10px" title="um terço" onclick="splitFrac(this,3)">÷3</button><button class="btn-sm" style="padding:4px 7px;font-size:10px" title="um quarto" onclick="splitFrac(this,4)">÷4</button></span>
@@ -2510,11 +2716,25 @@ const txId=$('modal-split').dataset.txid;
 const rows=[...$('modal-split-rows').querySelectorAll('.split-row')];
 const txA=TX.find(t=>t.id===txId);const acertoTx=ehAcerto(txA);
 if(acertoTx&&rows.length>1){alert('No Acerto, informe só a pessoa que pagou o total (uma linha).');return;}
-await sb.from('transaction_splits').delete().eq('transaction_id',txId);
-const inserts=rows.map(r=>{const sel=r.querySelector('select');const inp=r.querySelector('input[inputmode="decimal"]');const v=Math.abs(parseFloat(inp.value)||0);
+// atualiza no lugar: apagar e recriar perderia os recebimentos já vinculados
+const antes=SPLITS[txId]||[];
+const linhas=rows.map(r=>{const sel=r.querySelector('select');const inp=r.querySelector('input[inputmode="decimal"]');const v=Math.abs(parseFloat(inp.value)||0);
 // acerto: v é a parte dela; o que você reembolsa é o total menos a parte dela, gravado negativo
-return{transaction_id:txId,person_id:sel.value,amount:acertoTx?-Math.max(0,Math.round((Number(txA.value)-v)*100)/100):v,formula:inp.dataset.formula||null};}).filter(r=>r.amount!==0);
-if(inserts.length)await sb.from('transaction_splits').insert(inserts);
+return{sid:r.dataset.sid||'',person_id:sel.value,amount:acertoTx?-Math.max(0,Math.round((Number(txA.value)-v)*100)/100):v,formula:inp.dataset.formula||null};}).filter(r=>r.amount!==0);
+const ficam=new Set(linhas.map(l=>l.sid).filter(Boolean));
+const saem=antes.filter(s=>!ficam.has(s.id));
+const comVinculo=saem.filter(s=>s.paid_tx_id||(s.pays||[]).length);
+if(comVinculo.length&&!confirm(`${comVinculo.length} divisão(ões) removida(s) já têm recebimento vinculado. O vínculo será perdido. Continuar?`))return;
+const erros=[];
+if(saem.length){const{error}=await sb.from('transaction_splits').delete().in('id',saem.map(s=>s.id));if(error)erros.push(error.message);}
+for(const l of linhas.filter(l=>l.sid)){
+const o=antes.find(s=>s.id===l.sid);
+if(o&&o.person_id===l.person_id&&Number(o.amount)===l.amount&&(o.formula||null)===l.formula)continue;
+const{error}=await sb.from('transaction_splits').update({person_id:l.person_id,amount:l.amount,formula:l.formula}).eq('id',l.sid);if(error)erros.push(error.message);
+}
+const novas=linhas.filter(l=>!l.sid).map(({sid,...l})=>({transaction_id:txId,...l}));
+if(novas.length){const{error}=await sb.from('transaction_splits').insert(novas);if(error)erros.push(error.message);}
+if(erros.length)alert('Erro ao salvar a divisão: '+erros.join('; '));
 $('modal-split').classList.add('hidden');load();
 };
 window.delTx=async(id)=>{
@@ -2718,6 +2938,7 @@ renderUsersList();
 $('btn-invite').disabled=false;
 };
 document.querySelector('.tabbar').onclick=e=>{const tab=e.target.closest('.tab')?.dataset.tab;if(!tab)return;['painel','previsoes','investimentos','validacao','gestao','perguntar'].forEach(t=>$('tab-'+t).classList.toggle('hidden',t!==tab));[...document.querySelectorAll('.tab')].forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
+renderLoteBar();
 if(tab==='gestao'&&MY_ROLE==='owner'){renderUsersList();renderConnectionsList();}};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 boot();
