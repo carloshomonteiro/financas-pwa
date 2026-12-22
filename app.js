@@ -12,7 +12,7 @@ const sb=createClient(SB_URL,SB_KEY);
 const $=id=>document.getElementById(id);
 // ===== ações da tela =====
 // O HTML não carrega código: data-click="acao(args)" só chama o que está nesta lista (a política de segurança bloqueia onclick="").
-const ACOES=new Set(['acertoCriarDespesa','acertoLinkTx','acertoLinkTxConfirm','delTx','descartarAcertoEmail','editTxDate','editTxValue','exportAcerto','fcMesAtual','fcMesShift','fcRejectSug','fcToggle','fixedCheckEdit','fixedCheckPay','fixedCheckSkip','fixedCheckUndo','fixedEncerrar','fixedLinkConfirm','fixedLinkOpen','linkSplit','linkSplitAll','loteAplicar','loteLimpar','loteValidar','loteVincular','openLinkSplit','openSplit','provDel','quitarSplit','recalcAcerto','restoreAudit','saveTxContas','splitFrac','toggleInternal','txRowClick','unlinkAllFromTx','unlinkSplit','usarAcertoEmail','validateTx']);
+const ACOES=new Set(['acertoCriarDespesa','acertoLinkTx','acertoLinkTxConfirm','delTx','descartarAcertoEmail','editTxDate','editTxValue','exportAcerto','fcMesAtual','fcMesShift','fcRejectSug','fcToggle','fixedCheckEdit','fixedCheckPay','fixedCheckSkip','fixedCheckUndo','fixedEncerrar','fixedLinkConfirm','fixedLinkOpen','linkSplit','linkSplitAll','loteAplicar','loteLimpar','loteValidar','loteVincular','openLinkSplit','openSplit','provDel','quitarSplit','recalcAcerto','restoreAudit','saveTxContas','splitFrac','txRowClick','unlinkAllFromTx','unlinkSplit','usarAcertoEmail','validateTx']);
 const LOCAIS={removerLinha:el=>el.parentElement.remove(),fecharModal:id=>$(id).classList.add('hidden'),parar:()=>{}};
 function executarAcao(txt,el,ev){
 const m=/^(\w+)\((.*)\)$/.exec(txt||'');if(!m)return;
@@ -96,6 +96,21 @@ setTimeout(()=>{try{el.select();}catch(_){}} ,0);
 const fmt=n=>'R$ '+Number(n).toLocaleString('pt-BR',{minimumFractionDigits:2});
 const hoje=()=>new Date().toISOString().slice(0,10);
 let TX=[],GOALS={},FC=[],INC=[],PEOPLE=[],SPLITS={},AUDIT=[],PENDING=[],INVESTMENTS=[],BILLS=[],SNAPSHOTS=[],ACERTO_EMAILS=[],FIXED_CHECKS=[],INVEST_INCOMES=[],INVEST_PLAN=null,SUG_REJECTS=[],LINKS={},CDI_PROMISE=null,SHOW_INACTIVE_INV=false,form={type:'expense',category:'Outros',nature:'variavel'};
+// Tipo da transação: Receita, Despesa ou Interna. Interna não soma nem subtrai; o sentido (entrou/saiu) continua guardado em t.type.
+// Acerto é despesa (conta a sua parte) e usa a marcação interna só por dentro.
+function tipoDe(t){return (t.internal&&!ehAcerto(t))?'internal':t.type;}
+const TIPO_TXT={expense:'Despesa',income:'Receita',internal:'Interna'};
+async function setTipo(id,v){
+const t=TX.find(x=>x.id===id);if(!t)return false;
+if(tipoDe(t)===v)return true;
+if(v==='internal'){if(ehAcerto(t)){alert('Acerto não pode ser Interna: mude a forma de pagamento.');return false;}await logAndUpdate(id,'internal',true);return true;}
+if(t.internal&&!ehAcerto(t)){
+if(typeof LINKS!=='undefined'&&LINKS[t.id]&&!confirm(`"${t.desc}" está vinculada a divisões como recebimento. Saindo de Interna, ela volta a contar como ${TIPO_TXT[v].toLowerCase()} no Painel. Continuar?`))return false;
+await logAndUpdate(id,'internal',false);
+}
+if(t.type!==v)await logAndUpdate(id,'type',v);
+return true;
+}
 function freshFilters(){return{desc:'',date:{from:'',to:''},value:{min:'',max:''},saldo:{min:'',max:''},type:new Set(),nature:new Set(),category:new Set(),payment_method:new Set(),split:'',internal:'',account:''};}
 let FILTERS=freshFilters();
 const SEL={tx:new Set(),val:new Set()}; // seleção em lote: Painel e Validação
@@ -135,7 +150,7 @@ if(FILTERS.value.max!==''&&val>Number(FILTERS.value.max))return false;
 const sal=saldoOf(t);
 if(FILTERS.saldo.min!==''&&sal<Number(FILTERS.saldo.min))return false;
 if(FILTERS.saldo.max!==''&&sal>Number(FILTERS.saldo.max))return false;
-if(FILTERS.type.size&&!FILTERS.type.has(t.type))return false;
+if(FILTERS.type.size&&!FILTERS.type.has(tipoDe(t)))return false;
 if(FILTERS.nature.size&&!FILTERS.nature.has(t.nature||'variavel'))return false;
 if(FILTERS.category.size&&!FILTERS.category.has(t.category))return false;
 if(FILTERS.payment_method.size&&!FILTERS.payment_method.has(t.payment_method||''))return false;
@@ -149,7 +164,7 @@ return true;
 function sortVal(t,key){
 if(key==='saldo')return saldoOf(t);
 if(key==='value')return Number(t.value)||0;
-if(key==='type')return t.type==='income'?'Receita':'Despesa';
+if(key==='type')return TIPO_TXT[tipoDe(t)];
 if(key==='nature')return t.nature==='fixa'?'Fixa':'Variável';
 return t[key]||'';
 }
@@ -166,7 +181,7 @@ return (a.id||'')<(b.id||'')?-1:1;
 }
 const COL_TYPE={date:'date',desc:'text',value:'number',saldo:'number',type:'enum',nature:'enum',category:'enum',payment_method:'enum'};
 const ENUM_OPTS={
-type:()=>[['expense','Despesa'],['income','Receita']],
+type:()=>[['expense','Despesa'],['income','Receita'],['internal','Interna']],
 nature:()=>[['fixa','Fixa'],['variavel','Variável']],
 category:()=>CATS.map(c=>[c,c]),
 payment_method:()=>{const vals=[...new Set(CURRENT_MTX.map(t=>t.payment_method||'').filter(v=>v!==''))].sort((a,b)=>a.localeCompare(b,'pt-BR'));return vals.map(v=>[v,v]);},
@@ -1294,7 +1309,7 @@ h+=`<tr${SEL.tx.has(t.id)?' class="sel"':''} style="cursor:pointer" title="Toque
 <td><input class="row-edit-text desc-input" data-id="${t.id}" data-f="desc" value="${descVal}">${splitBadges?'<br>'+splitBadges:''}</td>
 <td class="mono ${t.internal?'':(t.type==='income'?'green':'red')}" ${!t.pluggy_id?` style="cursor:pointer;text-decoration:underline dotted${t.internal?';color:#e8e8e8':''}" title="Lançamento manual: toque pra corrigir o valor" data-click="editTxValue('${t.id}')"`:(t.internal?'style="color:#e8e8e8"':'')}>${fmt(t.value)}${t.internal?'<br><span class="dim" style="font-size:9px">'+(ehAcerto(t)?'acerto · interna':(LINKS[t.id]?'interna · vinculada':'interna'))+'</span>':''}</td>
 <td class="mono dim">${fmt(sal)}</td>
-<td><select data-id="${t.id}" data-f="type" class="row-edit"><option value="expense" ${t.type==='expense'?'selected':''}>Desp.</option><option value="income" ${t.type==='income'?'selected':''}>Rec.</option></select></td>
+<td><select data-id="${t.id}" data-f="tipo" class="row-edit"><option value="expense" ${tipoDe(t)==='expense'?'selected':''}>Desp.</option><option value="income" ${tipoDe(t)==='income'?'selected':''}>Rec.</option>${ehAcerto(t)?'':`<option value="internal" ${tipoDe(t)==='internal'?'selected':''}>Interna</option>`}</select></td>
 <td><select data-id="${t.id}" data-f="nature" class="row-edit"><option value="fixa" ${t.nature==='fixa'?'selected':''}>Fixa</option><option value="variavel" ${t.nature!=='fixa'?'selected':''}>Var.</option></select></td>
 <td><select data-id="${t.id}" data-f="category" class="row-edit">${CATS.map(c=>`<option value="${escH(c)}" ${c===t.category?'selected':''}>${escH(c)}</option>`).join('')}<option value="__new__">+ Nova...</option></select></td>
 <td><select data-id="${t.id}" data-f="payment_method" class="row-edit"><option value="" ${!t.payment_method?'selected':''}>—</option>${PAY_METHODS.map(p=>`<option value="${escH(p)}" ${p===t.payment_method?'selected':''}>${escH(p)}</option>`).join('')}${t.payment_method&&!PAY_METHODS.includes(t.payment_method)?`<option value="${escH(t.payment_method)}" selected>${escH(t.payment_method)}</option>`:''}</select></td>
@@ -1323,7 +1338,7 @@ h+=`<tr>
 return h+'</table>';
 }
 function buildValidationTable(rows){
-let h='<table class="tx-table"><tr>'+thSel('val',rows)+'<th>Data</th><th>Descrição</th><th>Valor</th><th>Saldo</th><th>Tipo</th><th>Nat.</th><th>Categoria</th><th>Forma</th><th>Interna</th><th>Sigiloso</th><th></th></tr>';
+let h='<table class="tx-table"><tr>'+thSel('val',rows)+'<th>Data</th><th>Descrição</th><th>Valor</th><th>Saldo</th><th>Tipo</th><th>Nat.</th><th>Categoria</th><th>Forma</th><th>Sigiloso</th><th></th></tr>';
 rows.forEach(t=>{
 const splitBadges=[splitBadgesHtml(t),linkBadgeHtml(t)].filter(Boolean).join(' ');
 const descVal=escH(t.desc||'');
@@ -1333,11 +1348,10 @@ h+=`<tr${SEL.val.has(t.id)?' class="sel"':''} style="cursor:pointer" title="Toqu
 <td><input class="row-edit-text desc-input" data-id="${t.id}" data-f="desc" value="${descVal}">${splitBadges?'<br>'+splitBadges:''}</td>
 <td class="mono ${t.type==='income'?'green':'red'}" ${!t.pluggy_id?` style="cursor:pointer;text-decoration:underline dotted" title="Lançamento manual: toque pra corrigir o valor" data-click="editTxValue('${t.id}')"`:''}>${fmt(t.value)}</td>
 <td class="mono dim">${fmt(saldoOf(t))}</td>
-<td><select data-id="${t.id}" data-f="type" class="row-edit"><option value="expense" ${t.type==='expense'?'selected':''}>Desp.</option><option value="income" ${t.type==='income'?'selected':''}>Rec.</option></select></td>
+<td><select data-id="${t.id}" data-f="tipo" class="row-edit"><option value="expense" ${tipoDe(t)==='expense'?'selected':''}>Desp.</option><option value="income" ${tipoDe(t)==='income'?'selected':''}>Rec.</option>${ehAcerto(t)?'':`<option value="internal" ${tipoDe(t)==='internal'?'selected':''}>Interna</option>`}</select></td>
 <td><select data-id="${t.id}" data-f="nature" class="row-edit"><option value="fixa" ${t.nature==='fixa'?'selected':''}>Fixa</option><option value="variavel" ${t.nature!=='fixa'?'selected':''}>Var.</option></select></td>
 <td><select data-id="${t.id}" data-f="category" class="row-edit">${CATS.map(c=>`<option value="${escH(c)}" ${c===t.category?'selected':''}>${escH(c)}</option>`).join('')}<option value="__new__">+ Nova...</option></select></td>
 <td><select data-id="${t.id}" data-f="payment_method" class="row-edit"><option value="" ${!t.payment_method?'selected':''}>—</option>${PAY_METHODS.map(p=>`<option value="${escH(p)}" ${p===t.payment_method?'selected':''}>${escH(p)}</option>`).join('')}${t.payment_method&&!PAY_METHODS.includes(t.payment_method)?`<option value="${escH(t.payment_method)}" selected>${escH(t.payment_method)}</option>`:''}</select></td>
-<td style="text-align:center"><input type="checkbox" data-id="${t.id}" data-f="internal" class="row-edit-chk" ${t.internal?'checked':''}></td>
 <td style="text-align:center"><input type="checkbox" data-id="${t.id}" data-f="confidential" class="row-edit-chk" ${t.confidential?'checked':''}></td>
 <td style="white-space:nowrap"><button class="btn-sm" data-click="openSplit('${t.id}')">÷</button>${t.type==='income'?` <button class="btn-sm" title="Vincular a divisão" data-click="openLinkSplit('${t.id}')">÷↩</button>`:''} <button class="btn-sm" data-click="validateTx('${t.id}')" style="color:var(--green);border-color:var(--green)">✓ Validar</button> <button class="btn-sm" style="color:var(--red)" data-click="delTx('${t.id}')">✕</button></td>
 </tr>`;
@@ -1797,12 +1811,11 @@ $('txd-body').innerHTML=`
 <div style="font-size:15px;font-weight:700;margin-top:4px">${esc(t.desc)}</div>
 <div class="mono ${t.type==='income'?'green':'red'}" style="font-size:22px;font-weight:800;margin-top:2px">${t.type==='income'?'+':'−'} ${fmt(t.value)}</div>
 ${linha('Data',(t.date||'').split('-').reverse().join('/'))}
-${linha('Tipo',t.type==='income'?'Receita':'Despesa')}
+${linha('Tipo',TIPO_TXT[tipoDe(t)]+(tipoDe(t)==='internal'?' <span class="dim" style="font-size:10px">('+(t.type==='income'?'entrada':'saída')+')</span>':''))}
 ${linha('Natureza',t.nature==='fixa'?'Fixa':'Variável')}
 ${linha('Categoria',esc(t.category||'—'))}
 ${linha('Forma de pagamento',esc(t.payment_method||'—'))}
 ${linha('Sua parte (após divisões)','<span class="mono">'+fmt(saldoOf(t))+'</span>')}
-${linha('Interna',(t.internal?'Sim':'Não')+(ehAcerto(t)?' <span class="dim" style="font-size:10px">(Acerto: mude a forma de pagamento)</span>':` <button class="btn-sm" style="margin-left:6px" data-click="toggleInternal('${t.id}')">${t.internal?'desmarcar':'marcar como interna'}</button>`))}
 ${linha('Validada',t.validated===false?'Pendente':'Sim')}
 ${linha('Origem do registro',esc(SRC_TXT[t.source]||t.source||'—'))}
 <div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px">
@@ -1821,16 +1834,6 @@ ${fixas.length?`<div style="border-top:1px solid var(--line);margin-top:12px;pad
 $('modal-txdetail').classList.remove('hidden');
 const{data:hist}=await sb.from('audit_log').select('*').eq('transaction_id',id).order('created_at',{ascending:false}).limit(30);
 $('txd-hist').innerHTML=(hist&&hist.length)?hist.map(h=>`<div style="margin-top:4px">${new Date(h.created_at).toLocaleDateString('pt-BR')} · <b>${esc(FIELD_TXT[h.field]||h.field||h.action)}</b>: ${esc(h.old_value)} → ${esc(h.new_value)}</div>`).join(''):'Nenhuma edição manual.';
-};
-window.toggleInternal=async(id)=>{
-const t=TX.find(x=>x.id===id);if(!t||ehAcerto(t))return;
-const vira=!t.internal;
-let aviso=vira?'Ela deixa de contar como receita ou despesa no Painel.':'Ela volta a contar como '+(t.type==='income'?'receita':'despesa')+' no Painel.';
-if(!vira&&typeof LINKS!=='undefined'&&LINKS[t.id])aviso+='\n\n⚠ Ela está vinculada a divisões como recebimento e voltaria a contar como receita.';
-if(!confirm(`${vira?'Marcar':'Desmarcar'} "${t.desc}" (${fmt(t.value)}) como interna?\n\n${aviso}`))return;
-await logAndUpdate(id,'internal',vira);
-$('modal-txdetail').classList.add('hidden');
-render();
 };
 window.saveTxContas=async(id)=>{
 const t=TX.find(x=>x.id===id);if(!t)return;
@@ -1886,6 +1889,7 @@ await logAndUpdate(id,'category',name);
 render();
 return;
 }
+if(f==='tipo'){await setTipo(id,v);render();return;}
 const antesPM=f==='payment_method'?(TX.find(x=>x.id===id)||{}).payment_method:null;
 if(f==='payment_method'&&(v==='Acerto')!==(antesPM==='Acerto')){if(!(await acertoFlow(id,v==='Acerto'))){render();return;}}
 await logAndUpdate(id,f,v);
@@ -1909,7 +1913,7 @@ const LOTE_CAMPOS={
 category:{nome:'Categoria',ops:()=>CATS.map(c=>[c,c])},
 nature:{nome:'Natureza',ops:()=>[['variavel','Variável'],['fixa','Fixa']]},
 payment_method:{nome:'Forma',ops:()=>PAY_METHODS.filter(p=>p!=='Acerto').map(p=>[p,p])},
-internal:{nome:'Interna',ops:()=>[['true','Sim'],['false','Não']]},
+tipo:{nome:'Tipo',ops:()=>[['expense','Despesa'],['income','Receita'],['internal','Interna']]},
 };
 let LOTE_CAMPO='category';
 function renderLoteBar(){
@@ -1955,6 +1959,7 @@ openLinkSplit(recs.length>1?recs.map(r=>r.id):recs[0].id);
 };
 // grava um campo em várias transações, com uma linha no Histórico para cada (dá pra reverter uma a uma)
 async function gravarLote(txs,field,val){
+if(field==='tipo'){const mudT=txs.filter(t=>tipoDe(t)!==val);for(const t of mudT){const r=TX.find(x=>x.id===t.id);if(val==='internal'){await logAndUpdate(t.id,'internal',true);}else{if(r.internal)await logAndUpdate(t.id,'internal',false);if(r.type!==val)await logAndUpdate(t.id,'type',val);}}return mudT.length;}
 const mud=txs.filter(t=>String(t[field])!==String(val));
 if(!mud.length)return 0;
 if(field==='payment_method'){for(const t of mud)await logAndUpdate(t.id,field,val);return mud.length;} // trava o campo linha a linha
@@ -1970,11 +1975,11 @@ await load();
 }
 window.loteAplicar=async()=>{
 let txs=selTxs(abaSel());
-const f=LOTE_CAMPO,bruto=$('lote-valor').value,val=f==='internal'?bruto==='true':bruto;
+const f=LOTE_CAMPO,bruto=$('lote-valor').value,val=bruto;
 const rot=$('lote-valor').selectedOptions[0]?.textContent||bruto;
 let aviso='';
-if(f==='payment_method'||f==='internal'){const n=txs.filter(ehAcerto).length;if(n){txs=txs.filter(t=>!ehAcerto(t));aviso+=`\n\n${n} em modo Acerto não entram: mude essas uma a uma.`;}}
-if(f==='internal'&&!val){const n=txs.filter(t=>LINKS[t.id]).length;if(n)aviso+=`\n\n⚠ ${n} estão vinculadas a divisões e voltariam a contar como receita.`;}
+if(f==='payment_method'||f==='tipo'){const n=txs.filter(ehAcerto).length;if(n){txs=txs.filter(t=>!ehAcerto(t));aviso+=`\n\n${n} em modo Acerto não entram: mude essas uma a uma.`;}}
+if(f==='tipo'&&val!=='internal'){const n=txs.filter(t=>LINKS[t.id]&&tipoDe(t)==='internal').length;if(n)aviso+=`\n\n⚠ ${n} estão vinculadas a divisões e voltariam a contar como ${TIPO_TXT[val].toLowerCase()}.`;}
 if(f==='nature'&&val==='fixa')aviso+='\n\nElas não são incluídas no plano de contas fixas. Para isso, marque como Fixa uma a uma.';
 if(!txs.length){alert('Nenhuma transação selecionada pode receber essa alteração.'+aviso);return;}
 if(!confirm(`Mudar ${LOTE_CAMPOS[f].nome} para "${rot}" em ${txs.length} transação(ões)?${aviso}`))return;
@@ -2024,7 +2029,7 @@ return{
 'Divisão':splitTotal,
 'Saldo':0,
 'Sinal':t.type==='income'?Number(t.value):-Number(t.value),
-'Tipo':t.type==='income'?'Receita':'Despesa',
+'Tipo':TIPO_TXT[tipoDe(t)],
 'Natureza':t.nature==='fixa'?'Fixa':'Variável',
 'Categoria':t.category||'',
 'Forma de Pagamento':t.payment_method||'',
@@ -2391,7 +2396,7 @@ $('btn-save').onclick=async()=>{
 const valor=parseFloat(($('f-valor').value||'').replace(',','.'));
 if(!$('f-desc').value||isNaN(valor)||valor<=0){$('save-msg').textContent='Preencha descrição e valor válidos.';return;}
 $('btn-save').disabled=true;
-const{data:inserted,error}=await sb.from('transactions').insert({desc:$('f-desc').value,value:valor,type:form.type,category:form.category,nature:form.nature,date:$('f-data').value||hoje(),source:'pwa',payment_method:form.paymentMethod,internal:form.paymentMethod==='Acerto'}).select();
+const{data:inserted,error}=await sb.from('transactions').insert({desc:$('f-desc').value,value:valor,type:form.type==='internal'?'expense':form.type,category:form.category,nature:form.nature,date:$('f-data').value||hoje(),source:'pwa',payment_method:form.paymentMethod,internal:form.paymentMethod==='Acerto'||form.type==='internal'}).select();
 $('btn-save').disabled=false;
 if(error){$('save-msg').textContent='Erro: '+error.message;return;}
 const splitRows=[...$('split-fields').querySelectorAll('.split-row')];
