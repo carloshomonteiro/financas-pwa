@@ -20,7 +20,8 @@ body { background:var(--bg); color:var(--ink); font-family:-apple-system,BlinkMa
 @media (min-width:680px){ .wrap{max-width:820px;} }
 @media (min-width:1000px){ .wrap{max-width:1100px;} }
 @media (min-width:1300px){ .wrap{max-width:1320px;} }
-.tabbar-inner { max-width:600px; margin:0 auto; display:flex; width:100%; }
+.tabbar-inner { max-width:600px; margin:0 auto; display:flex; width:100%; overflow-x:auto; scrollbar-width:none; }
+.tabbar-inner::-webkit-scrollbar { display:none; }
 @media (min-width:680px){ .tabbar-inner{max-width:820px;} }
 @media (min-width:1000px){ .tabbar-inner{max-width:1100px;} }
 @media (min-width:1300px){ .tabbar-inner{max-width:1320px;} }
@@ -48,7 +49,7 @@ input:focus,select:focus { border-color:var(--gold); }
 .bar-fill { height:100%; background:var(--gold); }
 .msg { font-size:12px; color:var(--dim); margin-top:8px; min-height:16px; }
 .tabbar { position:fixed; bottom:0; left:0; right:0; background:var(--sheet); border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); z-index:10; }
-.tab { flex:1; text-align:center; padding:13px 4px 10px; color:var(--dim); font-size:11px; cursor:pointer; border:none; background:none; white-space:nowrap; }
+.tab { flex:1 0 auto; text-align:center; padding:13px 4px 10px; color:var(--dim); font-size:11px; cursor:pointer; border:none; background:none; white-space:nowrap; }
 .tab.on { color:var(--gold); }
 .bubble { padding:12px; margin-bottom:8px; border-radius:4px; font-size:14px; line-height:1.5; max-width:90%; white-space:pre-wrap; }
 .b-user { background:var(--line); margin-left:auto; } .b-bot { background:var(--sheet); border:1px solid var(--line); }
@@ -125,6 +126,9 @@ table.tx-table tr.sel td{background:rgba(231,188,85,.09);}
 .accent-card .msg{color:rgba(255,255,255,.72) !important;}
 .accent-card .bar-track{background:rgba(255,255,255,.25);}
 .accent-card .bar-fill{background:#fff;}
+/* Dock com 7 abas: aperta o espacamento lateral para caber em telas de 360px
+   (mantem o raio, a pill ativa e o blur do tema; a rolagem fica como reserva) */
+.tab{margin:6px 1px;padding:9px 2px 7px;}
 </style>
 </head>
 <body>
@@ -411,6 +415,23 @@ table.tx-table tr.sel td{background:rgba(231,188,85,.09);}
 <div class="msg" id="save-msg"></div>
 </div>
 </div>
+<div id="tab-compras" class="hidden">
+<div class="card">
+<div class="label">Assistente de compras</div>
+<div class="msg" style="margin-top:0">Antes de gastar, veja se cabe. A conta usa a receita prevista, as contas fixas do ciclo (com ajustes e dispensas) e o ritmo real das suas despesas variáveis. Sempre sobre o <b>ciclo atual da fatura</b>, independente do período filtrado no Painel.</div>
+<div id="compras-ciclo"></div>
+</div>
+<div class="card">
+<div class="label">Simular uma compra</div>
+<input id="c-desc" placeholder="O que é? (ex: fone de ouvido)">
+<input id="c-valor" inputmode="decimal" placeholder="Valor total (ex: 1299,90)">
+<select id="c-parcelas"></select>
+<div class="label" style="margin-top:12px">Categoria</div>
+<div class="chips" id="c-cat"></div>
+<button class="btn" id="btn-avaliar">Avaliar compra</button>
+</div>
+<div id="compras-result"></div>
+</div>
 <div id="tab-perguntar" class="hidden">
 <div class="card" id="chat-empty">
 <div class="label">Pergunte sobre sua vida financeira</div>
@@ -427,6 +448,7 @@ table.tx-table tr.sel td{background:rgba(231,188,85,.09);}
 <button class="tab on" data-tab="painel">Painel</button>
 <button class="tab" data-tab="previsoes">Previsões</button>
 <button class="tab" data-tab="investimentos">Investir</button>
+<button class="tab" data-tab="compras">Comprar</button>
 <button class="tab" data-tab="validacao">Validação<span id="val-count" class="hidden" style="background:var(--gold);color:var(--bg);border-radius:8px;padding:1px 5px;font-size:9px;margin-left:3px;font-weight:700"></span></button>
 <button class="tab" data-tab="gestao">Gestão</button>
 <button class="tab" data-tab="perguntar">Perguntar</button>
@@ -464,6 +486,6 @@ table.tx-table tr.sel td{background:rgba(231,188,85,.09);}
 <div id="col-filter-popup" class="hidden" style="position:fixed;z-index:30;background:var(--sheet);border:1px solid var(--gold);padding:10px;min-width:170px;max-width:230px;box-shadow:0 4px 14px rgba(0,0,0,.5)"></div>
 <script defer src="libs/supabase-2.120.0.js"></script>
 <script defer src="libs/xlsx-0.18.5.core.min.js"></script>
-<script type="module" src="app.js?v=09d99a9302"></script>
+<script type="module" src="app.js?v=61de73ecc4"></script>
 </body>
 </html>
