@@ -12,7 +12,7 @@ const sb=createClient(SB_URL,SB_KEY);
 const $=id=>document.getElementById(id);
 // ===== ações da tela =====
 // O HTML não carrega código: data-click="acao(args)" só chama o que está nesta lista (a política de segurança bloqueia onclick="").
-const ACOES=new Set(['acertoCriarDespesa','acertoLinkTx','acertoLinkTxConfirm','delTx','descartarAcertoEmail','editTxDate','editTxValue','exportAcerto','fcMesAtual','fcMesShift','fcRejectSug','fcToggle','fixedCheckEdit','fixedCheckPay','fixedCheckSkip','fixedCheckUndo','fixedEncerrar','fixedLinkConfirm','fixedLinkOpen','linkSplit','linkSplitAll','loteAplicar','loteLimpar','loteValidar','loteVincular','openLinkSplit','openSplit','provDel','quitarSplit','recalcAcerto','restoreAudit','saveTxContas','splitFrac','txRowClick','unlinkAllFromTx','unlinkSplit','usarAcertoEmail','validateTx']);
+const ACOES=new Set(['acertoCriarDespesa','acertoLinkTx','acertoLinkTxConfirm','delTx','descartarAcertoEmail','editTxDate','editTxValue','exportAcerto','fcMesAtual','fcMesShift','fcRejectSug','fcToggle','fixedCheckEdit','fixedCheckPay','fixedCheckSkip','fixedCheckUndo','fixedEncerrar','fixedLinkConfirm','fixedLinkOpen','linkSplit','linkSplitAll','loteAplicar','loteLimpar','loteValidar','loteVincular','openLinkSplit','openSplit','provDel','quitarSplit','recalcAcerto','restoreAudit','saveTxContas','splitFrac','toggleLote','txRowClick','unlinkAllFromTx','unlinkSplit','usarAcertoEmail','validateTx']);
 const LOCAIS={removerLinha:el=>el.parentElement.remove(),fecharModal:id=>$(id).classList.add('hidden'),parar:()=>{}};
 function executarAcao(txt,el,ev){
 const m=/^(\w+)\((.*)\)$/.exec(txt||'');if(!m)return;
@@ -114,6 +114,7 @@ return true;
 function freshFilters(){return{desc:'',date:{from:'',to:''},value:{min:'',max:''},saldo:{min:'',max:''},type:new Set(),nature:new Set(),category:new Set(),payment_method:new Set(),split:'',internal:'',account:''};}
 let FILTERS=freshFilters();
 const SEL={tx:new Set(),val:new Set()}; // seleção em lote: Painel e Validação
+const LOTE_ON={tx:false,val:false}; // caixas de seleção só aparecem com o modo lote ligado pelo botão
 let SORT={key:'date',dir:'desc'};
 let FC_MONTH=null;
 const MESES_PT=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
@@ -1304,7 +1305,7 @@ sumValor+=sign*Number(t.value);
 sumSaldo+=sign*sal;
 sumSplitDiscount+=(Number(t.value)-sal);
 h+=`<tr${SEL.tx.has(t.id)?' class="sel"':''} style="cursor:pointer" title="Toque pra ver os detalhes" data-click="txRowClick(event,'${t.id}')">
-<td><input type="checkbox" class="sel-chk" data-sel="tx" data-id="${t.id}" aria-label="Selecionar" ${SEL.tx.has(t.id)?'checked':''}></td>
+${LOTE_ON.tx?`<td><input type="checkbox" class="sel-chk" data-sel="tx" data-id="${t.id}" aria-label="Selecionar" ${SEL.tx.has(t.id)?'checked':''}></td>`:''}
 <td class="mono dim" style="cursor:pointer;text-decoration:underline dotted" title="Corrigir data (ex: compra que caiu na fatura seguinte)" data-click="editTxDate('${t.id}')">${(t.date||'').split('-').reverse().join('/')}</td>
 <td><input class="row-edit-text desc-input" data-id="${t.id}" data-f="desc" value="${descVal}">${splitBadges?'<br>'+splitBadges:''}</td>
 <td class="mono ${t.internal?'':(t.type==='income'?'green':'red')}" ${!t.pluggy_id?` style="cursor:pointer;text-decoration:underline dotted${t.internal?';color:#e8e8e8':''}" title="Lançamento manual: toque pra corrigir o valor" data-click="editTxValue('${t.id}')"`:(t.internal?'style="color:#e8e8e8"':'')}>${fmt(t.value)}${t.internal?'<br><span class="dim" style="font-size:9px">'+(ehAcerto(t)?'acerto · interna':(LINKS[t.id]?'interna · vinculada':'interna'))+'</span>':''}</td>
@@ -1318,7 +1319,7 @@ h+=`<tr${SEL.tx.has(t.id)?' class="sel"':''} style="cursor:pointer" title="Toque
 });
 const filtrado=allRows&&allRows.length>rows.length;
 h+=`<tr style="border-top:2px solid var(--gold)">
-<td></td><td></td>
+${LOTE_ON.tx?'<td></td>':''}<td></td>
 <td><b style="font-size:11px">Subtotal (${rows.length}${filtrado?' de '+allRows.length:''})</b><br><span class="dim" style="font-size:10px">Descontado em divisões: ${fmt(sumSplitDiscount)}</span>${filtrado?'<br><span style="font-size:10px;color:var(--gold)">⚠ filtros ativos — '+(allRows.length-rows.length)+' transação(ões) fora da soma</span>':''}</td>
 <td class="mono ${sumValor>=0?'green':'red'}"><b>${fmt(sumValor)}</b></td>
 <td class="mono ${sumSaldo>=0?'green':'red'}"><b>${fmt(sumSaldo)}</b></td>
@@ -1328,7 +1329,7 @@ if(filtrado){
 let tv=0,ts=0;
 allRows.forEach(t=>{const sign=t.type==='income'?1:-1;tv+=sign*Number(t.value);ts+=sign*saldoOf(t);});
 h+=`<tr>
-<td></td><td></td>
+${LOTE_ON.tx?'<td></td>':''}<td></td>
 <td><span class="dim" style="font-size:10px">Período completo (${allRows.length}, sem filtros)</span></td>
 <td class="mono dim" style="font-size:11px">${fmt(tv)}</td>
 <td class="mono dim" style="font-size:11px">${fmt(ts)}</td>
@@ -1343,7 +1344,7 @@ rows.forEach(t=>{
 const splitBadges=[splitBadgesHtml(t),linkBadgeHtml(t)].filter(Boolean).join(' ');
 const descVal=escH(t.desc||'');
 h+=`<tr${SEL.val.has(t.id)?' class="sel"':''} style="cursor:pointer" title="Toque pra ver os detalhes" data-click="txRowClick(event,'${t.id}')">
-<td><input type="checkbox" class="sel-chk" data-sel="val" data-id="${t.id}" aria-label="Selecionar" ${SEL.val.has(t.id)?'checked':''}></td>
+${LOTE_ON.val?`<td><input type="checkbox" class="sel-chk" data-sel="val" data-id="${t.id}" aria-label="Selecionar" ${SEL.val.has(t.id)?'checked':''}></td>`:''}
 <td class="mono dim" style="cursor:pointer;text-decoration:underline dotted" title="Corrigir data (ex: compra que caiu na fatura seguinte)" data-click="editTxDate('${t.id}')">${(t.date||'').split('-').reverse().join('/')}</td>
 <td><input class="row-edit-text desc-input" data-id="${t.id}" data-f="desc" value="${descVal}">${splitBadges?'<br>'+splitBadges:''}</td>
 <td class="mono ${t.type==='income'?'green':'red'}" ${!t.pluggy_id?` style="cursor:pointer;text-decoration:underline dotted" title="Lançamento manual: toque pra corrigir o valor" data-click="editTxValue('${t.id}')"`:''}>${fmt(t.value)}</td>
@@ -1908,7 +1909,7 @@ function abaSel(){const t=document.querySelector('.tab.on')?.dataset.tab;return 
 function selTxs(k){return[...SEL[k]].map(id=>TX.find(t=>t.id===id)).filter(Boolean);}
 // só continua selecionado o que está visível: o lote nunca atinge uma linha escondida por filtro ou período
 function podarSel(k,rows){const v=new Set(rows.map(t=>t.id));SEL[k].forEach(id=>{if(!v.has(id))SEL[k].delete(id);});}
-function thSel(k,rows){return `<th style="width:22px"><input type="checkbox" class="sel-all" data-sel="${k}" aria-label="Selecionar todas as visíveis" title="Selecionar todas as visíveis" ${rows.length&&rows.every(t=>SEL[k].has(t.id))?'checked':''}></th>`;}
+function thSel(k,rows){if(!LOTE_ON[k])return '';return `<th style="width:22px"><input type="checkbox" class="sel-all" data-sel="${k}" aria-label="Selecionar todas as visíveis" title="Selecionar todas as visíveis" ${rows.length&&rows.every(t=>SEL[k].has(t.id))?'checked':''}></th>`;}
 const LOTE_CAMPOS={
 category:{nome:'Categoria',ops:()=>CATS.map(c=>[c,c])},
 nature:{nome:'Natureza',ops:()=>[['variavel','Variável'],['fixa','Fixa']]},
@@ -1928,6 +1929,7 @@ ${nRec?`<button class="btn-sm" style="color:var(--green);border-color:var(--gree
 <span style="display:inline-flex;gap:4px;align-items:center;flex-wrap:wrap"><select id="lote-campo" aria-label="Campo">${Object.entries(LOTE_CAMPOS).map(([f,c])=>`<option value="${f}"${f===LOTE_CAMPO?' selected':''}>${escH(c.nome)}</option>`).join('')}</select><select id="lote-valor" aria-label="Novo valor">${LOTE_CAMPOS[LOTE_CAMPO].ops().map(([v,l])=>`<option value="${escH(v)}">${escH(l)}</option>`).join('')}</select><button class="btn-sm" data-click="loteAplicar()">Aplicar</button></span>
 ${k==='val'?'<button class="btn-sm" style="color:var(--green);border-color:var(--green)" data-click="loteValidar()">✓ Validar</button>':''}
 <button class="btn-sm" data-click="loteLimpar()">Limpar</button>
+<button class="btn-sm" data-click="toggleLote('${k}')">Sair do lote</button>
 </div>`;
 el.classList.remove('hidden');
 document.body.style.paddingBottom='140px'; // a barra não pode cobrir as últimas linhas
@@ -1950,6 +1952,12 @@ renderLoteBar();
 }
 });
 function marcarSel(x,on){x.checked=on;x.closest('tr').classList.toggle('sel',on);SEL[x.dataset.sel][on?'add':'delete'](x.dataset.id);}
+window.toggleLote=(k)=>{
+LOTE_ON[k]=!LOTE_ON[k];
+if(!LOTE_ON[k])SEL[k].clear();
+const b=$('btn-lote-'+k);if(b){b.textContent=LOTE_ON[k]?'✕ Sair do lote':'☑ Editar em lote';b.classList.toggle('on',LOTE_ON[k]);}
+render();
+};
 window.loteLimpar=()=>{const k=abaSel();if(k)SEL[k].clear();render();};
 window.loteVincular=()=>{
 const recs=selTxs(abaSel()).filter(t=>t.type==='income');

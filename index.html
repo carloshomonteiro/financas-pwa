@@ -178,7 +178,7 @@ table.tx-table tr.sel td{background:rgba(231,188,85,.09);}
 </div>
 <div id="alert-divisoes"></div>
 <div class="card">
-<div class="row" style="flex-wrap:wrap;gap:6px"><div class="label">Transações do período</div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn-sm" id="btn-open-lancar">+ Manual</button><button class="btn-sm hidden" id="btn-clear-filters" style="color:var(--red);border-color:var(--red)">✕ Filtros</button><button class="btn-sm" id="btn-export">⬇ Excel</button></div></div>
+<div class="row" style="flex-wrap:wrap;gap:6px"><div class="label">Transações do período</div><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn-sm" id="btn-lote-tx" data-click="toggleLote('tx')">☑ Editar em lote</button><button class="btn-sm" id="btn-open-lancar">+ Manual</button><button class="btn-sm hidden" id="btn-clear-filters" style="color:var(--red);border-color:var(--red)">✕ Filtros</button><button class="btn-sm" id="btn-export">⬇ Excel</button></div></div>
 <div class="msg">Toque no nome de uma coluna pra filtrar ou ordenar.</div>
 <div class="row" style="gap:8px;margin-top:8px;align-items:center">
 <span class="label" style="margin:0;font-size:10px">Divisão:</span>
@@ -330,7 +330,7 @@ table.tx-table tr.sel td{background:rgba(231,188,85,.09);}
 <div id="acerto-area"></div>
 </div>
 <div class="card">
-<div class="label">Transações pendentes de validação</div>
+<div class="row" style="flex-wrap:wrap;gap:6px"><div class="label">Transações pendentes de validação</div><button class="btn-sm" id="btn-lote-val" data-click="toggleLote('val')">☑ Editar em lote</button></div>
 <div class="msg">Toda transação vinda do Open Finance cai aqui primeiro. Revise, edite e clique em Validar para que ela entre nos totais do Painel. Use "Interna" para transferências entre suas próprias contas ou reembolsos de divisão que não devem contar como receita/despesa. Marque várias na primeira coluna para vincular, editar ou validar em lote.</div>
 <div class="tx-scroll" id="validation-table"></div>
 </div>
@@ -464,6 +464,6 @@ table.tx-table tr.sel td{background:rgba(231,188,85,.09);}
 <div id="col-filter-popup" class="hidden" style="position:fixed;z-index:30;background:var(--sheet);border:1px solid var(--gold);padding:10px;min-width:170px;max-width:230px;box-shadow:0 4px 14px rgba(0,0,0,.5)"></div>
 <script defer src="libs/supabase-2.120.0.js"></script>
 <script defer src="libs/xlsx-0.18.5.core.min.js"></script>
-<script type="module" src="app.js?v=7614a7cc86"></script>
+<script type="module" src="app.js?v=e3dec74c7b"></script>
 </body>
 </html>
