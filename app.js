@@ -12,7 +12,7 @@ const sb=createClient(SB_URL,SB_KEY);
 const $=id=>document.getElementById(id);
 // ===== ações da tela =====
 // O HTML não carrega código: data-click="acao(args)" só chama o que está nesta lista (a política de segurança bloqueia onclick="").
-const ACOES=new Set(['acertoCriarDespesa','acertoLinkTx','acertoLinkTxConfirm','delTx','descartarAcertoEmail','editTxDate','editTxValue','exportAcerto','fcMesAtual','fcMesShift','fcRejectSug','fcToggle','fixedCheckEdit','fixedCheckPay','fixedCheckSkip','fixedCheckUndo','fixedEncerrar','fixedLinkConfirm','fixedLinkOpen','linkSplit','linkSplitAll','loteAplicar','loteLimpar','loteValidar','loteVincular','openLinkSplit','openSplit','provDel','quitarSplit','recalcAcerto','restoreAudit','saveTxContas','splitFrac','txRowClick','unlinkAllFromTx','unlinkSplit','usarAcertoEmail','validateTx']);
+const ACOES=new Set(['acertoCriarDespesa','acertoLinkTx','acertoLinkTxConfirm','delTx','descartarAcertoEmail','editTxDate','editTxValue','exportAcerto','fcMesAtual','fcMesShift','fcRejectSug','fcToggle','fixedCheckEdit','fixedCheckPay','fixedCheckSkip','fixedCheckUndo','fixedEncerrar','fixedLinkConfirm','fixedLinkOpen','linkSplit','linkSplitAll','loteAplicar','loteLimpar','loteValidar','loteVincular','openLinkSplit','openSplit','provDel','quitarSplit','recalcAcerto','restoreAudit','saveTxContas','splitFrac','toggleInternal','txRowClick','unlinkAllFromTx','unlinkSplit','usarAcertoEmail','validateTx']);
 const LOCAIS={removerLinha:el=>el.parentElement.remove(),fecharModal:id=>$(id).classList.add('hidden'),parar:()=>{}};
 function executarAcao(txt,el,ev){
 const m=/^(\w+)\((.*)\)$/.exec(txt||'');if(!m)return;
@@ -1802,7 +1802,7 @@ ${linha('Natureza',t.nature==='fixa'?'Fixa':'Variável')}
 ${linha('Categoria',esc(t.category||'—'))}
 ${linha('Forma de pagamento',esc(t.payment_method||'—'))}
 ${linha('Sua parte (após divisões)','<span class="mono">'+fmt(saldoOf(t))+'</span>')}
-${linha('Interna',t.internal?'Sim':'Não')}
+${linha('Interna',(t.internal?'Sim':'Não')+(ehAcerto(t)?' <span class="dim" style="font-size:10px">(Acerto: mude a forma de pagamento)</span>':` <button class="btn-sm" style="margin-left:6px" data-click="toggleInternal('${t.id}')">${t.internal?'desmarcar':'marcar como interna'}</button>`))}
 ${linha('Validada',t.validated===false?'Pendente':'Sim')}
 ${linha('Origem do registro',esc(SRC_TXT[t.source]||t.source||'—'))}
 <div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px">
@@ -1821,6 +1821,16 @@ ${fixas.length?`<div style="border-top:1px solid var(--line);margin-top:12px;pad
 $('modal-txdetail').classList.remove('hidden');
 const{data:hist}=await sb.from('audit_log').select('*').eq('transaction_id',id).order('created_at',{ascending:false}).limit(30);
 $('txd-hist').innerHTML=(hist&&hist.length)?hist.map(h=>`<div style="margin-top:4px">${new Date(h.created_at).toLocaleDateString('pt-BR')} · <b>${esc(FIELD_TXT[h.field]||h.field||h.action)}</b>: ${esc(h.old_value)} → ${esc(h.new_value)}</div>`).join(''):'Nenhuma edição manual.';
+};
+window.toggleInternal=async(id)=>{
+const t=TX.find(x=>x.id===id);if(!t||ehAcerto(t))return;
+const vira=!t.internal;
+let aviso=vira?'Ela deixa de contar como receita ou despesa no Painel.':'Ela volta a contar como '+(t.type==='income'?'receita':'despesa')+' no Painel.';
+if(!vira&&typeof LINKS!=='undefined'&&LINKS[t.id])aviso+='\n\n⚠ Ela está vinculada a divisões como recebimento e voltaria a contar como receita.';
+if(!confirm(`${vira?'Marcar':'Desmarcar'} "${t.desc}" (${fmt(t.value)}) como interna?\n\n${aviso}`))return;
+await logAndUpdate(id,'internal',vira);
+$('modal-txdetail').classList.add('hidden');
+render();
 };
 window.saveTxContas=async(id)=>{
 const t=TX.find(x=>x.id===id);if(!t)return;
