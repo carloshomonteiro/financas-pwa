@@ -1688,7 +1688,10 @@ const from=iso2(start);
 const to=iso2(endD);
 const prefix=billCardPrefix(b.account_name);
 const txs=TX.filter(t=>!t.deleted&&(t.payment_method||'').toLowerCase().startsWith(prefix)&&(t.date||'')>=from&&(t.date||'')<=to);
-const gastos=txs.filter(t=>t.type==='expense').reduce((s,t)=>s+Number(t.value),0);
+// quando o banco informa encargos (ex: anuidade do C6), eles já saem do "oficial" abaixo;
+// então a própria tarifa registrada aqui não entra no "registrado" (o estorno dela continua, como no total do banco)
+const ehEncargo=t=>Number(b.finance_charges||0)>0&&/^(tarifa|anuidade|juros|iof|encargo|multa)/i.test((t.desc||'').trim());
+const gastos=txs.filter(t=>t.type==='expense'&&!ehEncargo(t)).reduce((s,t)=>s+Number(t.value),0);
 const estornos=txs.filter(t=>t.type==='income'&&!/pagamento/i.test(t.desc||'')).reduce((s,t)=>s+Number(t.value),0);
 const nosso=gastos-estornos;
 const oficial=Number(b.total_amount||0)-Number(b.finance_charges||0);
