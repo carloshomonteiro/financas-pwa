@@ -1359,6 +1359,23 @@ ${LOTE_ON.val?`<td><input type="checkbox" class="sel-chk" data-sel="val" data-id
 });
 return h+'</table>';
 }
+// fatura subida à mão: grava total e vencimento na tabela de faturas, para aparecer na Conferência
+async function salvarFaturaUpload(card,out,extraidas){
+try{
+const total=Number(out.total);if(!(total>0))return;
+const cc=cartaoPorNome(card)||CARD_PADRAO;
+let venc=out.vencimento&&/^\d{4}-\d{2}-\d{2}$/.test(out.vencimento)?out.vencimento:null;
+if(!venc){// sem vencimento lido: usa o mês seguinte à compra mais recente do ciclo
+const ult=extraidas.map(t=>t.data).sort().pop();if(!ult)return;
+const d=new Date(ult+'T12:00:00');if(d.getDate()>=cc.start)d.setMonth(d.getMonth()+1);venc=d.toISOString().slice(0,8)+'15';}
+const closing=venc.slice(0,8)+String(cc.start).padStart(2,'0');
+const row={id:'upload:'+card.toLowerCase().replace(/\s+/g,'_')+':'+venc,account_name:card,due_date:venc,closing_date:closing,total_amount:total,finance_charges:Number(out.encargos||0),updated_at:new Date().toISOString()};
+const{error}=await sb.from('credit_card_bills').upsert(row);
+if(error){console.warn('fatura upload não gravada',error);return;}
+BILLS=BILLS.filter(b=>b.id!==row.id).concat([row]);
+renderBillAudit();
+}catch(e){console.warn('salvarFaturaUpload',e);}
+}
 function billCardPrefix(accountName){
 // bills account_name (ex: "Cartão BTG BLACK") vs payment_method (ex: "Cartão BTG BLACK - 0538")
 return (accountName||'').trim().toLowerCase();
@@ -1390,6 +1407,7 @@ const base64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=
 out=await callFn({mode:'fatura',pdf:base64,mime:'application/pdf'});
 }
 const extraidas=(out.transacoes||[]).filter(t=>t.data&&t.valor>0);
+await salvarFaturaUpload(cardPrefix,out,extraidas);
 if(!extraidas.length){$('fatura-msg').innerHTML='<span class="red">Nenhuma transação encontrada no arquivo. Confere se é a fatura certa?</span>';$('file-fatura').value='';return;}
 // compara com o registrado desse cartão (validadas e pendentes), tolerância de 3 dias na data e 1 centavo no valor
 const prefix=cardPrefix.toLowerCase();
@@ -1681,14 +1699,14 @@ if(!rows.length){el.innerHTML='<div class="msg">Nenhuma fatura fechada pra confe
 // fatura fechada mais recente de cada cartão
 const latestByCard={};
 rows.forEach(r=>{if(!latestByCard[r.card]||r.closing>latestByCard[r.card].closing)latestByCard[r.card]=r;});
-// último ciclo esperado (fecha dia 11)
+// último fechamento esperado de CADA cartão (C6 fecha dia 9, BTG dia 11...)
 const hj=new Date();
-const lastExpectedClosing=(hj.getDate()>=11)?`${hj.getFullYear()}-${String(hj.getMonth()+1).padStart(2,'0')}-11`:(()=>{const p=new Date(hj);p.setMonth(p.getMonth()-1);return `${p.getFullYear()}-${String(p.getMonth()+1).padStart(2,'0')}-11`;})();
+const fechEsperado=card=>{const st=(cartaoPorNome(card)||CARD_PADRAO).start;const p=new Date(hj);if(hj.getDate()<st)p.setMonth(p.getMonth()-1);return `${p.getFullYear()}-${String(p.getMonth()+1).padStart(2,'0')}-${String(st).padStart(2,'0')}`;};
 // só mostra a comparação se a fatura for do último ciclo; anteriores ficam só no aviso
 const all=Object.values(latestByCard);
-const recent=all.filter(r=>r.closing>=lastExpectedClosing).sort((a,b)=>(b.closing||'').localeCompare(a.closing||''));
-const awaiting=all.filter(r=>r.closing<lastExpectedClosing).map(r=>r.card);
-const awaitingNote=awaiting.length?`<div class="msg" style="margin-top:6px">⏳ Fatura do último ciclo (fechamento ${lastExpectedClosing.split('-').reverse().join('/')}) ainda não publicada pelo banco via Open Finance: ${awaiting.map(escH).join(', ')}. Costuma levar alguns dias — aparecerá aqui automaticamente.</div>`:'';
+const recent=all.filter(r=>r.closing>=fechEsperado(r.card)).sort((a,b)=>(b.closing||'').localeCompare(a.closing||''));
+const awaiting=all.filter(r=>r.closing<fechEsperado(r.card)).map(r=>`${r.card} (fecha ${fechEsperado(r.card).split('-').reverse().slice(0,2).join('/')})`);
+const awaitingNote=awaiting.length?`<div class="msg" style="margin-top:6px">⏳ Fatura do último ciclo ainda não publicada pelo banco via Open Finance nem enviada por você: ${awaiting.map(escH).join(', ')}. Costuma levar alguns dias — aparecerá aqui automaticamente.</div>`:'';
 if(!recent.length){el.innerHTML=awaitingNote||'<div class="msg">Nenhuma fatura do último ciclo pra conferir ainda.</div>';return;}
 el.innerHTML='<table class="tx-table"><tr><th>Cartão</th><th>Fechamento</th><th>Fatura oficial</th><th>Registrado aqui</th><th>Diferença</th></tr>'+recent.map(r=>{
 const ok=Math.abs(r.diff)<1;
